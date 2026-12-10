@@ -54,6 +54,7 @@ error() {
 }
 
 WORK=""
+MESSAGES=""
 
 cleanup() {
     stop_ssh
@@ -61,9 +62,26 @@ cleanup() {
     if [[ -n "$WORK" ]]; then
         rm -rf -- "$WORK"
     fi
+
+    if [[ -n "$MESSAGES" ]]; then
+        rm -f -- "$MESSAGES"
+    fi
 }
 
 trap cleanup EXIT
+
+# Runs a command with its error output collected in a file, then
+# prints that output through print_router_text: ssh's error output
+# includes text that the router sends. The text is printed on
+# stderr, because the caller may redirect stdout to a baseline
+# file. Returns the command's status.
+with_safe_messages() {
+    local STATUS=0
+
+    "$@" 2> "$MESSAGES" || STATUS=$?
+    print_router_text < "$MESSAGES" >&2
+    return "$STATUS"
+}
 
 collect() {
     local ROUTER="$1"
@@ -71,11 +89,11 @@ collect() {
     local OUT="$3"
     local LABEL="$4"
 
-    router_ssh "$ROUTER" "$CMD" > "$OUT" ||
+    with_safe_messages router_ssh "$ROUTER" "$CMD" > "$OUT" ||
         error "Could not collect $LABEL from $ROUTER."
 
     if grep -q '^ERROR  ' "$OUT"; then
-        grep '^ERROR  ' "$OUT"
+        grep '^ERROR  ' "$OUT" | print_router_text
         error "Could not fully collect $LABEL from $ROUTER."
     fi
 }
@@ -94,7 +112,7 @@ generate_baseline() {
     echo "========================================"
     echo
 
-    open_ssh_master "$ROUTER" ||
+    with_safe_messages open_ssh_master "$ROUTER" ||
         error "Could not connect to $ROUTER."
 
     echo "[1/8] System information"
@@ -161,9 +179,11 @@ start_ssh
 
 # The new baseline is built in a temporary directory, so a failed
 # run never leaves a partial baseline behind or damages the
-# existing one.
+# existing one. The file for ssh's error output is created outside
+# that directory, because the whole directory becomes the baseline.
 mkdir -p "$(dirname "$BASELINE")"
 WORK="$(mktemp -d "$BASELINE.new.XXXXXX")"
+MESSAGES="$(mktemp)"
 
 for ROUTER in "${ROUTER_ADDRS[@]}"; do
     generate_baseline "$ROUTER" "$(router_name "$ROUTER")"

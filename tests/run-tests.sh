@@ -81,6 +81,7 @@ new_sandbox() {
     export STUB_SSH_LOG="$SANDBOX/ssh-calls.log"
     unset STUB_SSH_CONNECT_ERROR STUB_SSH_UNREACHABLE
     unset STUB_SSH_COMMAND_STATUS STUB_SSH_FAILING_TOOL
+    unset STUB_SSH_COMMAND_STDERR
 
     local ETC="$STUB_SSH_ROOT/etc"
     local UPPER="$STUB_SSH_ROOT/overlay/upper"
@@ -523,6 +524,90 @@ test_newline_name_fails_the_permissions_check_on_its_own() {
     expect_status 2
     expect_output "could not fully collect file permissions and owners"
     expect_output "ERROR  name contains a newline: /etc/init.d/two?lines?"
+}
+
+# An escape sequence that a terminal would act on: it erases the
+# line and moves the cursor up.
+ESCAPES=$'\033[2K\033[1A'
+
+expect_no_escapes() {
+    [[ "$OUTPUT" != *$'\033'* ]] ||
+        PROBLEMS+=("an escape sequence from the router was printed")
+}
+
+test_escape_sequences_in_changed_data_are_not_printed() {
+    generate
+    echo "* * * * * /tmp/job $ESCAPES" >> "$STUB_SSH_ROOT/etc/crontabs/root"
+
+    verify
+    expect_status 2
+    expect_output "+* * * * * /tmp/job ?[2K?[1A"
+    expect_no_escapes
+}
+
+test_escape_sequences_in_an_error_line_are_not_printed() {
+    generate
+    echo payload > "$STUB_SSH_ROOT/etc/init.d/a${ESCAPES}b"$'\n'"c"
+
+    verify
+    expect_status 2
+    expect_output "ERROR  name contains a newline: /etc/init.d/a?[2K?[1Ab?c?"
+    expect_no_escapes
+
+    generate --force
+    expect_status 1
+    expect_output "ERROR  name contains a newline: /etc/init.d/a?[2K?[1Ab?c?"
+    expect_no_escapes
+}
+
+test_escape_sequences_in_ssh_messages_are_not_printed() {
+    generate
+    export STUB_SSH_COMMAND_STDERR="banner $ESCAPES"
+    rm "$STUB_SSH_ROOT/installed-packages"
+
+    verify
+    expect_output "banner ?[2K?[1A"
+    expect_no_escapes
+
+    generate --force
+    expect_status 1
+    expect_output "banner ?[2K?[1A"
+    expect_no_escapes
+
+    export STUB_SSH_CONNECT_ERROR="refused $ESCAPES"
+
+    verify
+    expect_status 3
+    expect_output "refused ?[2K?[1A"
+    expect_no_escapes
+
+    generate --force
+    expect_status 1
+    expect_output "refused ?[2K?[1A"
+    expect_no_escapes
+}
+
+test_ssh_messages_are_never_saved_in_a_baseline() {
+    export STUB_SSH_COMMAND_STDERR="a message from ssh"
+
+    generate
+    expect_status 0
+    expect_output "a message from ssh"
+    ! grep -rq "a message from ssh" "$SANDBOX/known-good" ||
+        PROBLEMS+=("a baseline file contains ssh's error output")
+    [[ "$(find "$SANDBOX/known-good/root@router.test" -type f | wc -l)" == 8 ]] ||
+        PROBLEMS+=("the baseline has a file that is not one of the eight")
+}
+
+test_changed_binary_data_is_a_modification() {
+    generate
+    printf '* * * * * /tmp/job \000\n' >> "$STUB_SSH_ROOT/etc/crontabs/root"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: cron configuration changed"
+    expect_output "+* * * * * /tmp/job ?"
+    expect_no_output "Binary files"
 }
 
 test_missing_baseline_file_is_a_warning() {

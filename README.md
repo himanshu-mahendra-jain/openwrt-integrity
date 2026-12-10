@@ -121,6 +121,8 @@ A check that passes means the checked data matches the baseline. It does not pro
 
 Protect the baseline itself: anyone who can edit it can hide changes. Keep a copy offline or on read-only storage, away from the routers.
 
+A router cannot alter the report with terminal escape sequences: in text that comes from a router, the scripts print every byte other than printable ASCII as `?`. A file name with other characters therefore shows `?` in their place.
+
 ## Public Repository
 
 The scripts contain no secrets, so they can be published safely. Never commit `~/.ssh/openwrt` or other private keys.

@@ -94,7 +94,7 @@ check() {
         > "$WORK/current" 2> "$WORK/error"; then
 
         error "$NAME: could not collect $LABEL"
-        cat "$WORK/error"
+        print_router_text < "$WORK/error"
         return
     fi
 
@@ -102,14 +102,17 @@ check() {
     # line, so such a line is a difference from the baseline.
     if grep -q '^ERROR  ' "$WORK/current"; then
         fail "$NAME: could not fully collect $LABEL"
-        grep '^ERROR  ' "$WORK/current"
-        cat "$WORK/error"
+        grep '^ERROR  ' "$WORK/current" | print_router_text
+        print_router_text < "$WORK/error"
         return
     fi
 
     local COMPARISON=0
 
-    diff -u \
+    # The -a option compares the files as text even when they
+    # contain binary data. Without it, some versions of diff print
+    # only that binary files differ and exit as if in trouble.
+    diff -a -u \
         --label "baseline/$NAME/$FILE" \
         --label "current/$NAME/$FILE" \
         "$DIR/$FILE" "$WORK/current" \
@@ -124,7 +127,7 @@ check() {
             ;;
         1)
             fail "$NAME: $LABEL changed"
-            cat "$WORK/diff"
+            print_router_text < "$WORK/diff"
             ;;
         *)
             error "$NAME: could not compare $LABEL with the baseline"
@@ -157,7 +160,7 @@ verify_router() {
         pass "$NAME: SSH connectivity"
     else
         error "$NAME: SSH connection failed"
-        cat "$WORK/error"
+        print_router_text < "$WORK/error"
         return
     fi
 

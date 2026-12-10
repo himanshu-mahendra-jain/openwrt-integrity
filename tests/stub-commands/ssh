@@ -19,6 +19,8 @@
 #                            and exits with this status
 #   STUB_SSH_FAILING_TOOL    if set, this tool prints nothing and fails
 #                            whenever the remote command calls it
+#   STUB_SSH_COMMAND_STDERR  if set, a remote command also prints this
+#                            text on stderr
 
 ARGS="$(printf '%s ' "$@" | tr '\n' ' ')"
 printf 'agent=%s %s\n' "${SSH_AUTH_SOCK:-}" "$ARGS" >> "$STUB_SSH_LOG"
@@ -80,6 +82,7 @@ else
 fi
 
 STATUS=$?
+[ -z "${STUB_SSH_COMMAND_STDERR:-}" ] || printf '%s\n' "$STUB_SSH_COMMAND_STDERR" >&2
 sed "s#$STUB_SSH_ROOT##g" "$OUTPUT"
 rm -f "$OUTPUT"
 exit "$STATUS"

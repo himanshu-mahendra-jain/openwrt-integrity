@@ -264,6 +264,16 @@ router_ssh() {
         "$ROUTER" "$@"
 }
 
+# Prints stdin with every byte other than printable ASCII, tab and
+# newline replaced by "?". Text that comes from a router goes
+# through this function before it is printed, because a terminal
+# acts on escape sequences, and a tampered router could send some
+# that erase or rewrite lines of the report. Data that is saved or
+# compared never goes through it.
+print_router_text() {
+    LC_ALL=C tr -c '\11\12\40-\176' '?'
+}
+
 # Opens the master connection that later commands to the router
 # reuse. ssh asks for a password, or whether to trust a host key
 # it has not seen before, on the terminal even when its output is
