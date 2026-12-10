@@ -17,6 +17,8 @@
 #                            address fails
 #   STUB_SSH_COMMAND_STATUS  if set, a remote command prints nothing
 #                            and exits with this status
+#   STUB_SSH_FAILING_TOOL    if set, this tool prints nothing and fails
+#                            whenever the remote command calls it
 
 ARGS="$(printf '%s ' "$@" | tr '\n' ' ')"
 printf 'agent=%s %s\n' "${SSH_AUTH_SOCK:-}" "$ARGS" >> "$STUB_SSH_LOG"
@@ -56,6 +58,13 @@ COMMAND="$(printf '%s' "$COMMAND" | sed \
     -e 's#/root/#@ROOT@/root/#g' \
     -e 's#"/(etc#"@ROOT@/(etc#g' \
     -e "s#@ROOT@#$STUB_SSH_ROOT#g")"
+
+# A shell function is found before a program of the same name, so
+# it replaces the tool for the whole remote command.
+if [ -n "${STUB_SSH_FAILING_TOOL:-}" ]; then
+    COMMAND="$STUB_SSH_FAILING_TOOL() { return 1; }
+$COMMAND"
+fi
 
 cd "$STUB_SSH_ROOT/root" || exit 1
 

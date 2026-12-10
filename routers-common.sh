@@ -268,11 +268,8 @@ open_ssh_master() {
 # appearing or disappearing later shows up as a difference. An
 # ERROR line from the command that lists the paths is printed
 # unchanged, because as a path it would not exist and be skipped.
-#
-# A name that contains a newline reaches hash_paths as two paths
-# that do not exist, so hash_paths skips it. report_newline_names
-# therefore prints an ERROR line listing every such name in a
-# directory tree, with each newline shown as "?".
+# A symlink that cannot be read is an ERROR line as well, because
+# an empty target would read as a changed link.
 REMOTE_HASH_PATHS='
 hash_paths() {
     while IFS= read -r f; do
@@ -286,7 +283,11 @@ hash_paths() {
         esac
 
         if [ -L "$f" ]; then
-            printf "link:%s  %s\n" "$(readlink "$f")" "$f"
+            if target="$(readlink "$f")"; then
+                printf "link:%s  %s\n" "$target" "$f"
+            else
+                printf "ERROR  %s\n" "$f"
+            fi
         elif [ -f "$f" ]; then
             sha256sum -- "$f" || printf "ERROR  %s\n" "$f"
         elif [ -e "$f" ]; then
@@ -294,7 +295,14 @@ hash_paths() {
         fi
     done
 }
+'
 
+# The commands below read one path per line, so a name that
+# contains a newline reaches them as two paths that do not exist
+# and is skipped. report_newline_names therefore prints an ERROR
+# line listing every such name in a directory tree, with each
+# newline shown as "?".
+REMOTE_NEWLINE_NAMES='
 report_newline_names() {
     names="$(find "$1" -name "*
 *" -print | tr "\n" "?")"
@@ -304,12 +312,18 @@ report_newline_names() {
 }
 '
 
+# In the commands that print file contents, the ERROR line for a
+# file that cannot be read starts with a newline. A file may end
+# without one, and the ERROR line must start a line of its own to
+# be recognised.
 REMOTE_SYSTEM='
 echo "### /etc/openwrt_release"
-cat /etc/openwrt_release 2>/dev/null || true
+if [ -e /etc/openwrt_release ]; then
+    cat /etc/openwrt_release || printf "\nERROR  /etc/openwrt_release\n"
+fi
 echo
 echo "### uname"
-uname -a
+uname -a || echo "ERROR  uname"
 '
 
 # These paths change during normal operation, so the checks leave
@@ -319,7 +333,7 @@ REMOTE_EXCLUDE='(etc/urandom\.seed|etc/luci-uploads/.*)'
 
 # All of /etc is listed on every run, so files added after the
 # baseline was generated are detected.
-REMOTE_FILES="$REMOTE_HASH_PATHS"'
+REMOTE_FILES="$REMOTE_HASH_PATHS$REMOTE_NEWLINE_NAMES"'
 { find /etc ! -type d -print || echo "ERROR  find /etc"; } |
 grep -Evx "/'"$REMOTE_EXCLUDE"'" |
 sort |
@@ -331,7 +345,7 @@ report_newline_names /etc
 # stored in /overlay/upper, including modified binaries outside
 # /etc. The shell history is left out because every interactive
 # login changes it.
-REMOTE_OVERLAY="$REMOTE_HASH_PATHS"'
+REMOTE_OVERLAY="$REMOTE_HASH_PATHS$REMOTE_NEWLINE_NAMES"'
 if [ -d /overlay/upper ]; then
     { find /overlay/upper ! -type d -print || echo "ERROR  find /overlay/upper"; } |
     grep -Evx "/overlay/upper/(root/\.ash_history|'"$REMOTE_EXCLUDE"')" |
@@ -352,7 +366,7 @@ fi
 # modification. The values come from ls, because OpenWrt builds
 # busybox without stat. As in hash_paths, an ERROR line from the
 # command that lists the paths is printed unchanged.
-REMOTE_PERMISSIONS='
+REMOTE_PERMISSIONS="$REMOTE_NEWLINE_NAMES"'
 list_permissions() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
@@ -381,12 +395,14 @@ list_permissions() {
 grep -Evx "/'"$REMOTE_EXCLUDE"'" |
 sort |
 list_permissions
+report_newline_names /etc
 
 if [ -d /overlay/upper ]; then
     { find /overlay/upper ! -type d -print || echo "ERROR  find /overlay/upper"; } |
     grep -Evx "/overlay/upper/(root/\.ash_history|'"$REMOTE_EXCLUDE"')" |
     sort |
     list_permissions
+    report_newline_names /overlay/upper
 fi
 '
 
@@ -401,7 +417,7 @@ for f in \
 do
     if [ -f "$f" ]; then
         echo "### $f"
-        cat "$f" || echo "ERROR  $f"
+        cat "$f" || printf "\nERROR  %s\n" "$f"
     fi
 done
 '
@@ -411,6 +427,6 @@ for f in /etc/crontabs/*; do
     [ -f "$f" ] || continue
 
     echo "### $f"
-    cat "$f" || echo "ERROR  $f"
+    cat "$f" || printf "\nERROR  %s\n" "$f"
 done
 '

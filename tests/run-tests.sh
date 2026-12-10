@@ -80,7 +80,7 @@ new_sandbox() {
     export STUB_SSH_ROOT="$SANDBOX/root"
     export STUB_SSH_LOG="$SANDBOX/ssh-calls.log"
     unset STUB_SSH_CONNECT_ERROR STUB_SSH_UNREACHABLE
-    unset STUB_SSH_COMMAND_STATUS
+    unset STUB_SSH_COMMAND_STATUS STUB_SSH_FAILING_TOOL
 
     local ETC="$STUB_SSH_ROOT/etc"
     local UPPER="$STUB_SSH_ROOT/overlay/upper"
@@ -462,6 +462,67 @@ test_directory_that_cannot_be_listed_fails_the_check() {
     expect_status 2
     expect_output "could not fully collect critical file hashes"
     expect_output "ERROR  find /etc"
+}
+
+test_symlink_that_cannot_be_read_fails_the_check() {
+    generate
+    export STUB_SSH_FAILING_TOOL=readlink
+
+    verify
+    expect_status 2
+    expect_output "could not fully collect critical file hashes"
+    expect_output "ERROR  /etc/rc.d/S20network"
+    expect_no_output "link:  "
+
+    generate --force
+    expect_status 1
+    expect_output "Could not fully collect file hashes"
+}
+
+test_file_that_cannot_be_printed_fails_the_check() {
+    generate
+    export STUB_SSH_FAILING_TOOL=cat
+
+    verify
+    expect_status 2
+    expect_output "could not fully collect system information"
+    expect_output "ERROR  /etc/openwrt_release"
+    expect_output "could not fully collect SSH authorized keys"
+    expect_output "ERROR  /etc/dropbear/authorized_keys"
+    expect_output "could not fully collect cron configuration"
+    expect_output "ERROR  /etc/crontabs/root"
+}
+
+test_failed_uname_fails_the_check() {
+    generate
+    export STUB_SSH_FAILING_TOOL=uname
+
+    verify
+    expect_status 2
+    expect_output "could not fully collect system information"
+    expect_output "ERROR  uname"
+}
+
+test_remote_command_that_fails_is_an_error() {
+    generate
+    export STUB_SSH_FAILING_TOOL=awk
+
+    verify
+    expect_status 3
+    expect_output "ERROR: root@router.test: could not collect UID 0 accounts"
+    expect_output "PASS: 8"
+    expect_output "ERROR: 1"
+}
+
+test_newline_name_fails_the_permissions_check_on_its_own() {
+    generate
+    echo payload > "$STUB_SSH_ROOT/etc/init.d/two"$'\n'"lines"
+    rm "$SANDBOX/known-good/root@router.test/files.sha256"
+
+    verify
+    expect_status 2
+    expect_output "could not fully collect file permissions and owners"
+    expect_output "ERROR  name contains a newline: /etc/init.d/two?lines?"
 }
 
 test_missing_baseline_file_is_a_warning() {
