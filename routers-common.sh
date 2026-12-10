@@ -76,12 +76,12 @@ unset I ADDR AUTH KEY
 # The keepalive options end a session that stops responding
 # mid-command, which would otherwise hang forever.
 #
-# The remaining options state OpenSSH's defaults, so that settings
-# in the user's ~/.ssh/config cannot change them for these calls.
-# A router that is being checked for tampering must not receive
-# the user's agent, X11 display or forwarded ports. A terminal on
-# the router would add carriage returns to every line of output.
-# A master connection that persists would outlive the run.
+# The remaining options are given on every call, so that settings
+# in the user's ~/.ssh/config cannot turn these features on. A
+# router that is being checked for tampering must not receive the
+# user's agent, X11 display or forwarded ports. A terminal on the
+# router would add carriage returns to every line of output. A
+# master connection that persists would outlive the run.
 SSH_OPTS=(
     -o ConnectTimeout=10
     -o ServerAliveInterval=5

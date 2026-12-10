@@ -990,7 +990,7 @@ test_password_router_never_offers_a_key() {
         PROBLEMS+=("the user's ssh config could stop a password login")
 }
 
-test_ssh_calls_state_the_defaults_that_a_user_config_could_change() {
+test_ssh_calls_turn_off_what_a_user_config_could_turn_on() {
     local OPTION
 
     generate

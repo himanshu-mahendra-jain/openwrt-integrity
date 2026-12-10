@@ -108,7 +108,7 @@ Exit codes, for automation or monitoring:
 0  All checks passed
 1  Baseline incomplete or warnings
 2  Modification detected
-3  Check incomplete: a connection or remote command failed
+3  Check incomplete: a connection, remote command or comparison failed
 ```
 
 A `WARN` means a baseline file is missing, as it is for a check added after the baseline was generated; regenerate the baseline to clear it. Exit code `1` is also returned if the baseline directory, or a router's directory inside it, does not exist. An `ERROR` says nothing about the router's state, so it has its own result, `CHECK INCOMPLETE`, and its own exit code. If the connection to a router is lost partway, its remaining checks are skipped and reported as one `ERROR`. When results mix, `2` outranks `3`, and `3` outranks `1`.
