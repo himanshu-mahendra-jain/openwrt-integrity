@@ -1,12 +1,12 @@
 # ------------------------------------------------------------
 # Shared code for routers-generate-baseline.sh and
-# routers-integrity-checker.sh. Both scripts run the exact same
-# remote commands, so baseline and current output compare
-# byte for byte.
+# routers-integrity-checker.sh. Both scripts run the same remote
+# commands, so a baseline and a later check compare byte for byte.
 # ------------------------------------------------------------
 
-# This file has no shebang because it is only sourced, and the
-# variables it sets are read by the two scripts that source it.
+# This file is only sourced and has no shebang, so the directive
+# names its shell. The variables it sets look unused to the linter,
+# because the two scripts that source this file read them.
 # shellcheck shell=bash disable=SC2034
 
 CONFIG="$(dirname "${BASH_SOURCE[0]}")/routers.conf"
@@ -33,9 +33,8 @@ config_error() {
     exit 1
 }
 
-# Each entry is split into its address and authentication. The
-# key path is the rest of the entry, so it may contain spaces;
-# for agent routers it is optional.
+# The key path is everything after the second word of an entry,
+# so it may contain spaces. An agent router may leave it out.
 ROUTER_ADDRS=()
 declare -A ROUTER_AUTH=()
 declare -A ROUTER_KEY=()
@@ -70,17 +69,18 @@ done
 
 unset I ADDR AUTH KEY
 
-# The keepalive options abort a session that stops responding
-# mid-command instead of hanging indefinitely.
+# The keepalive options end a session that stops responding
+# mid-command, which would otherwise hang forever.
 SSH_OPTS=(
     -o ConnectTimeout=10
     -o ServerAliveInterval=5
     -o ServerAliveCountMax=3
 )
 
-# Baseline directory name for a router, e.g. root@192.168.1.1.
-# Names are derived from the address, so adding, removing, or
-# reordering routers never shifts them onto another baseline.
+# Prints the baseline directory name for a router, e.g.
+# root@192.168.1.1. The name comes from the address, so adding,
+# removing or reordering routers never moves one onto another
+# router's baseline.
 router_name() {
     echo "${1//[^A-Za-z0-9@._-]/_}"
 }
@@ -103,14 +103,15 @@ DUPLICATE_NAMES="$(
 OWN_SSH_AGENT=0
 SSH_SOCKETS=""
 
-# The user's agent, used by agent routers. The agent this script
-# starts for key routers replaces SSH_AUTH_SOCK, so each ssh call
-# is given the right one.
+# USER_AGENT is the agent of the user's session, which agent
+# routers use. The agent that this script starts for key routers
+# replaces SSH_AUTH_SOCK, so every ssh call is given the socket of
+# the agent it needs.
 USER_AGENT="${SSH_AUTH_SOCK:-}"
 OWN_AGENT=""
 
-# Every key is loaded once, so routers sharing a key ask for
-# its passphrase only once per run.
+# Each key is loaded once, so its passphrase is asked for once
+# per run even when several routers use it.
 start_ssh() {
     local ROUTER KEY
     local KEYS=() MISSING=()
@@ -144,8 +145,8 @@ start_ssh() {
         exit 1
     fi
 
-    # Created in the system temp directory, as socket paths are
-    # limited to about 100 characters.
+    # The sockets go in the system temp directory, because a socket
+    # path may be at most about 100 characters long.
     SSH_SOCKETS="$(mktemp -d)"
 
     (( ${#KEYS[@]} > 0 )) || return 0
@@ -302,8 +303,9 @@ echo "### uname"
 uname -a
 '
 
-# Files that change during normal operation: the entropy seed is
-# rewritten on every boot, and LuCI stores uploads here.
+# These paths change during normal operation, so the checks leave
+# them out: the entropy seed is rewritten on every boot, and
+# /etc/luci-uploads receives the files uploaded through LuCI.
 REMOTE_EXCLUDE='(etc/urandom\.seed|etc/luci-uploads/.*)'
 
 # All of /etc is listed on every run, so files added after the
@@ -316,9 +318,10 @@ hash_paths
 report_newline_names /etc
 '
 
-# On squashfs installs, /overlay/upper holds every file changed
-# since flashing, including modified binaries outside /etc.
-# Shell history changes on every interactive login and is ignored.
+# On squashfs installs, every file changed since flashing is
+# stored in /overlay/upper, including modified binaries outside
+# /etc. The shell history is left out because every interactive
+# login changes it.
 REMOTE_OVERLAY="$REMOTE_HASH_PATHS"'
 if [ -d /overlay/upper ]; then
     { find /overlay/upper ! -type d -print || echo "ERROR  find /overlay/upper"; } |
@@ -333,14 +336,13 @@ fi
 
 # The hashes cover content only, so a file made setuid or
 # world-writable keeps its hash. This command prints the mode,
-# owner and group of the same paths that the two hash commands
-# list. Directories are left out, as they are there: a directory
-# that appears only because an excluded file was created in it,
-# such as /overlay/upper/root on the first login, would otherwise
-# be reported as a modification. The values are taken from ls,
-# because OpenWrt builds busybox without stat. As in hash_paths,
-# an ERROR line from the command that lists the paths is printed
-# unchanged.
+# owner and group of the paths that the two hash commands list.
+# Directories are not listed: a directory that appears only
+# because an excluded file was created in it, such as
+# /overlay/upper/root on the first login, would be reported as a
+# modification. The values come from ls, because OpenWrt builds
+# busybox without stat. As in hash_paths, an ERROR line from the
+# command that lists the paths is printed unchanged.
 REMOTE_PERMISSIONS='
 list_permissions() {
     while IFS= read -r f; do

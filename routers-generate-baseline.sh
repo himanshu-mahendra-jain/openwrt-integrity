@@ -149,8 +149,9 @@ fi
 
 start_ssh
 
-# Build the new baseline in a temporary directory so a failure
-# never leaves a partial or overwritten baseline behind.
+# The new baseline is built in a temporary directory, so a failed
+# run never leaves a partial baseline behind or damages the
+# existing one.
 mkdir -p "$(dirname "$BASELINE")"
 WORK="$(mktemp -d "$BASELINE.new.XXXXXX")"
 
