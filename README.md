@@ -33,7 +33,6 @@ Keys are loaded into an `ssh-agent` started for the run, so each passphrase is e
 ## Generate a Baseline
 
 ```bash
-chmod +x routers-*.sh
 ./routers-generate-baseline.sh                # default: ./known-good/
 ./routers-generate-baseline.sh ./my-baseline  # custom directory
 ./routers-generate-baseline.sh --force        # replace existing baseline
