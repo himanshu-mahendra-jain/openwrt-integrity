@@ -474,6 +474,21 @@ test_missing_baseline_file_is_a_warning() {
     expect_output "RESULT: BASELINE INCOMPLETE"
 }
 
+test_baseline_file_that_cannot_be_read_is_an_error() {
+    # root can read every file, so diff would not fail.
+    (( EUID != 0 )) || return 0
+
+    generate
+    chmod 000 "$SANDBOX/known-good/root@router.test/uid0.txt"
+
+    verify
+    expect_status 3
+    expect_output "ERROR: root@router.test: could not compare UID 0 accounts with the baseline"
+    expect_output "Permission denied"
+    expect_no_output "UID 0 accounts changed"
+    expect_output "RESULT: CHECK INCOMPLETE"
+}
+
 test_missing_baseline_stops_the_checker() {
     verify
     expect_status 1

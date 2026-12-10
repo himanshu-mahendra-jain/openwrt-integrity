@@ -107,17 +107,30 @@ check() {
         return
     fi
 
-    if diff -u \
+    local COMPARISON=0
+
+    diff -u \
         --label "baseline/$NAME/$FILE" \
         --label "current/$NAME/$FILE" \
         "$DIR/$FILE" "$WORK/current" \
-        > "$WORK/diff"; then
+        > "$WORK/diff" 2> "$WORK/error" || COMPARISON=$?
 
-        pass "$NAME: $LABEL"
-    else
-        fail "$NAME: $LABEL changed"
-        cat "$WORK/diff"
-    fi
+    # diff exits with 1 when the files differ, and with a higher
+    # status when it could not compare them, for example because
+    # the baseline file is unreadable.
+    case "$COMPARISON" in
+        0)
+            pass "$NAME: $LABEL"
+            ;;
+        1)
+            fail "$NAME: $LABEL changed"
+            cat "$WORK/diff"
+            ;;
+        *)
+            error "$NAME: could not compare $LABEL with the baseline"
+            cat "$WORK/error"
+            ;;
+    esac
 }
 
 verify_router() {
