@@ -75,10 +75,22 @@ unset I ADDR AUTH KEY
 
 # The keepalive options end a session that stops responding
 # mid-command, which would otherwise hang forever.
+#
+# The remaining options state OpenSSH's defaults, so that settings
+# in the user's ~/.ssh/config cannot change them for these calls.
+# A router that is being checked for tampering must not receive
+# the user's agent, X11 display or forwarded ports. A terminal on
+# the router would add carriage returns to every line of output.
+# A master connection that persists would outlive the run.
 SSH_OPTS=(
     -o ConnectTimeout=10
     -o ServerAliveInterval=5
     -o ServerAliveCountMax=3
+    -o ForwardAgent=no
+    -o ForwardX11=no
+    -o ClearAllForwardings=yes
+    -o RequestTTY=no
+    -o ControlPersist=no
 )
 
 # Prints the baseline directory name for a router, e.g.
@@ -205,6 +217,9 @@ stop_ssh() {
 # so ssh never falls back to asking for a password. Batch mode is
 # not used for this, because it also stops ssh from asking whether
 # to trust the host key of a router it has not connected to before.
+# Password routers are limited to the two methods that ask for a
+# password, so a ~/.ssh/config that prefers public keys or turns
+# password authentication off does not stop the login.
 set_router_opts() {
     local KEY="${ROUTER_KEY[$1]}"
 
@@ -227,18 +242,26 @@ set_router_opts() {
             ;;
         password)
             ROUTER_OPTS+=(-o PubkeyAuthentication=no)
+            ROUTER_OPTS+=(-o PasswordAuthentication=yes)
+            ROUTER_OPTS+=(-o "PreferredAuthentications=keyboard-interactive,password")
             ;;
     esac
 }
 
 # Runs a command on a router: router_ssh <router> <command>
+#
+# ControlMaster=no is OpenSSH's default: the call uses the master
+# connection if it is open and connects on its own otherwise. With
+# "ControlMaster auto" from ~/.ssh/config, the call would become a
+# master connection itself when the first one is lost.
 router_ssh() {
     local ROUTER="$1"
     shift
 
     set_router_opts "$ROUTER"
     SSH_AUTH_SOCK="$ROUTER_AGENT" \
-        ssh "${SSH_OPTS[@]}" "${ROUTER_OPTS[@]}" "$ROUTER" "$@"
+        ssh "${SSH_OPTS[@]}" "${ROUTER_OPTS[@]}" -o ControlMaster=no \
+        "$ROUTER" "$@"
 }
 
 # Opens the master connection that later commands to the router

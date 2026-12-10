@@ -779,6 +779,30 @@ test_password_router_never_offers_a_key() {
     expect_status 0
     [[ "$(calls_without "PubkeyAuthentication=no")" == 0 ]] ||
         PROBLEMS+=("an ssh call could offer a key")
+    [[ "$(calls_without "-o PasswordAuthentication=yes -o PreferredAuthentications=keyboard-interactive,password ")" == 0 ]] ||
+        PROBLEMS+=("the user's ssh config could stop a password login")
+}
+
+test_ssh_calls_state_the_defaults_that_a_user_config_could_change() {
+    local OPTION
+
+    generate
+    verify
+    expect_status 0
+
+    for OPTION in ForwardAgent=no ForwardX11=no ClearAllForwardings=yes \
+        RequestTTY=no ControlPersist=no; do
+        [[ "$(calls_without "-o $OPTION ")" == 0 ]] ||
+            PROBLEMS+=("an ssh call lacks $OPTION")
+    done
+
+    # Every call that runs a command has the option: eight in the
+    # generator and eight in the checker. The call that opens the
+    # master connection must not have it.
+    [[ "$(grep -c -- "-o ControlMaster=no root@router.test " "$STUB_SSH_LOG")" == 16 ]] ||
+        PROBLEMS+=("expected 16 command calls with ControlMaster=no")
+    ! grep -- " -fNM " "$STUB_SSH_LOG" | grep -q "ControlMaster" ||
+        PROBLEMS+=("the master connection is told not to be one")
 }
 
 test_usage_is_shown_without_a_config() {
