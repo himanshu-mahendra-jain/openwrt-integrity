@@ -16,15 +16,21 @@ usage() {
 
 FORCE=0
 BASELINE="./known-good"
+DIRECTORIES=0
 
 while (( $# > 0 )); do
     case "$1" in
         --force) FORCE=1 ;;
         -*) usage ;;
-        *) BASELINE="$1" ;;
+        *)
+            BASELINE="$1"
+            DIRECTORIES=$((DIRECTORIES + 1))
+            ;;
     esac
     shift
 done
+
+(( DIRECTORIES <= 1 )) || usage
 
 BASELINE="${BASELINE%/}"
 [[ -n "$BASELINE" ]] || usage

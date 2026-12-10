@@ -369,6 +369,25 @@ test_existing_baseline_needs_force() {
     expect_status 0
 }
 
+test_generator_rejects_a_second_directory() {
+    generate first-baseline second-baseline
+    expect_status 1
+    expect_output "Usage:"
+    [[ ! -e "$SANDBOX/first-baseline" && ! -e "$SANDBOX/second-baseline" ]] ||
+        PROBLEMS+=("a baseline was saved")
+
+    generate --force first-baseline
+    expect_status 0
+    expect_path "first-baseline/root@router.test/files.sha256"
+}
+
+test_checker_rejects_a_second_directory() {
+    generate
+    verify known-good other-baseline
+    expect_status 1
+    expect_output "Usage:"
+}
+
 test_incomplete_data_is_never_saved_as_a_baseline() {
     rm "$STUB_SSH_ROOT/installed-packages"
 
