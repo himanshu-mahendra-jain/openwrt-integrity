@@ -36,7 +36,7 @@ The first time you contact a router, ssh shows its host key fingerprint and asks
 
 ```bash
 ./routers-generate-baseline.sh                # default: ./known-good/
-./routers-generate-baseline.sh ./my-baseline  # custom directory
+./routers-generate-baseline.sh ./known-good-office  # custom directory
 ./routers-generate-baseline.sh --force        # replace existing baseline
 ```
 
@@ -80,7 +80,7 @@ Baseline generation stops if no file hashes, packages, UID 0 accounts, or permis
 
 ```bash
 ./routers-integrity-checker.sh                # default: ./known-good/
-./routers-integrity-checker.sh ./my-baseline  # custom directory
+./routers-integrity-checker.sh ./known-good-office  # custom directory
 ```
 
 For each router, the verifier checks SSH connectivity first and then every row of the table above, in that order. Each check counts as one `PASS` or `FAIL`; cron is labelled as a persistence check. A failed SSH connection counts as one `ERROR`, shows ssh's message, and skips the router's remaining checks. A check whose remote command does not run is also an `ERROR`. If the data for one check cannot be fully collected, for example because a file cannot be read, that check fails and the others still run.
@@ -127,7 +127,7 @@ A router cannot alter the report with terminal escape sequences: in text that co
 
 The scripts contain no secrets, so they can be published safely. Never commit `~/.ssh/openwrt` or other private keys.
 
-A generated baseline can reveal details of your setup (configuration, packages, public keys, cron jobs, system information, file hashes), so generate it locally and keep it out of public repositories. The included `.gitignore` excludes it, its backups, and your `routers.conf`:
+A generated baseline can reveal details of your setup (configuration, packages, public keys, cron jobs, system information, file hashes), so generate it locally and keep it out of public repositories. The included `.gitignore` excludes it, its backups, and your `routers.conf`. It covers only directories whose names start with `known-good`, so give a custom baseline inside the checkout such a name, or keep it outside the checkout:
 
 ```gitignore
 known-good*/
