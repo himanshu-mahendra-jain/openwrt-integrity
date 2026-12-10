@@ -9,8 +9,16 @@
 # variables it sets are read by the two scripts that source it.
 # shellcheck shell=bash disable=SC2034
 
-# shellcheck source=routers.conf
-source "$(dirname "${BASH_SOURCE[0]}")/routers.conf"
+CONFIG="$(dirname "${BASH_SOURCE[0]}")/routers.conf"
+
+[[ -f "$CONFIG" ]] || {
+    echo "ERROR: $CONFIG not found."
+    echo "Copy routers.conf.example to routers.conf and list your routers in it."
+    exit 1
+}
+
+# shellcheck source=routers.conf.example
+source "$CONFIG"
 
 (( ${#ROUTERS[@]} > 0 )) || {
     echo "ERROR: No routers configured in routers.conf"

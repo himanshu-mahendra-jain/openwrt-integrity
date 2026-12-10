@@ -1,5 +1,8 @@
 # ------------------------------------------------------------
 # Shared configuration for both scripts
+#
+# Copy this file to routers.conf and list your own routers there.
+# The scripts read only routers.conf, which git ignores.
 # ------------------------------------------------------------
 
 # Routers to monitor, one entry per router:

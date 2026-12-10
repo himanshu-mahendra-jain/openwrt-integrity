@@ -1,5 +1,5 @@
-# routers-common.sh sources routers.conf, which is not one of the
-# files given to shellcheck.
+# routers-common.sh sources the router list, which is not one of
+# the files given to shellcheck.
 external-sources=true
 
 # SC2016: the remote commands are single-quoted so that the router's

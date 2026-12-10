@@ -1,2 +1,5 @@
 # Generated baselines, their backups, and in-progress builds
 known-good*/
+
+# Your own router list, copied from routers.conf.example
+routers.conf

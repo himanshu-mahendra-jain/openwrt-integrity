@@ -514,6 +514,28 @@ test_password_router_never_offers_a_key() {
         PROBLEMS+=("an ssh call could offer a key")
 }
 
+test_missing_config_names_the_example_to_copy() {
+    rm "$SANDBOX/scripts/routers.conf"
+
+    verify
+    expect_status 1
+    expect_output "scripts/routers.conf not found."
+    expect_output "Copy routers.conf.example to routers.conf"
+}
+
+# The example's keys do not exist under the sandbox, so the generator
+# stops at the first step that follows a successful read of the list.
+test_example_config_is_a_valid_router_list() {
+    local HOME="$SANDBOX"
+
+    cp "$REPO_DIR/routers.conf.example" "$SANDBOX/scripts/routers.conf"
+
+    generate
+    expect_status 1
+    expect_output "ERROR: SSH key not found:"
+    expect_output "$SANDBOX/.ssh/openwrt"
+}
+
 test_invalid_config_entry_is_rejected() {
     write_config '"root@router.test secret"'
 

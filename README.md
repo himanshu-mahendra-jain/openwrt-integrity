@@ -16,7 +16,7 @@ Multiple routers are supported, each logging in with its own SSH key, a running 
 
 ## Configuration
 
-Both scripts read their settings from `routers.conf` and share their remote commands through `routers-common.sh`. Each entry in the `ROUTERS` array sets one router's address and how to log in to it: `key <private key>`, `agent [public key]`, or `password`; the entries below are examples, so change them to match the routers being monitored:
+Copy `routers.conf.example` to `routers.conf` and list your routers there; git ignores `routers.conf`, so your list is never committed. Both scripts read it and share their remote commands through `routers-common.sh`. Each entry in the `ROUTERS` array sets one router's address and how to log in to it: `key <private key>`, `agent [public key]`, or `password`; the entries below are examples:
 
 ```bash
 ROUTERS=(
@@ -124,10 +124,11 @@ Protect the baseline itself: anyone who can edit it can hide changes. Keep a cop
 
 The scripts can be published safely, as they contain no secrets. Never commit `~/.ssh/openwrt` or other private keys.
 
-The generated baseline may contain environment-specific information (configuration details, packages, public keys, cron jobs, system information, file hashes), so generate it locally and keep it out of public repositories. The included `.gitignore` already excludes it, along with its backups:
+The generated baseline may contain environment-specific information (configuration details, packages, public keys, cron jobs, system information, file hashes), so generate it locally and keep it out of public repositories. The included `.gitignore` already excludes it, along with its backups and your `routers.conf`:
 
 ```gitignore
 known-good*/
+routers.conf
 ```
 
 ## Limitations
