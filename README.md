@@ -66,7 +66,7 @@ known-good/
 | SSH authorized keys | `/root/.ssh/authorized_keys`, `/etc/dropbear/authorized_keys` |
 | Overlay changes | Every file under `/overlay/upper` (files changed since flashing on squashfs installs), with the same exclusions plus `/root/.ash_history` |
 | Cron persistence | `/etc/crontabs/` |
-| File permissions and owners | Mode, owner, and group of every file and directory under `/etc` and `/overlay/upper`, with the same exclusions |
+| File permissions and owners | Mode, owner, and group of every file under `/etc` and `/overlay/upper`, with the same exclusions |
 
 Changes to the OpenWrt release or running kernel, missing files, added or removed packages, unexpected UID 0 accounts (normally only `root`), and changed keys, cron jobs, permissions, or owners are all reported. The baseline stores public SSH keys only, never the private key used by the scripts.
 

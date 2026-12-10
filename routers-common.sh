@@ -333,11 +333,14 @@ fi
 
 # The hashes cover content only, so a file made setuid or
 # world-writable keeps its hash. This command prints the mode,
-# owner and group of every file and directory under /etc and
-# /overlay/upper, with the exclusions of the two hash commands.
-# The values are taken from ls, because OpenWrt builds busybox
-# without stat. As in hash_paths, an ERROR line from the command
-# that lists the paths is printed unchanged.
+# owner and group of the same paths that the two hash commands
+# list. Directories are left out, as they are there: a directory
+# that appears only because an excluded file was created in it,
+# such as /overlay/upper/root on the first login, would otherwise
+# be reported as a modification. The values are taken from ls,
+# because OpenWrt builds busybox without stat. As in hash_paths,
+# an ERROR line from the command that lists the paths is printed
+# unchanged.
 REMOTE_PERMISSIONS='
 list_permissions() {
     while IFS= read -r f; do
@@ -363,13 +366,13 @@ list_permissions() {
     done
 }
 
-{ find /etc -print || echo "ERROR  find /etc"; } |
+{ find /etc ! -type d -print || echo "ERROR  find /etc"; } |
 grep -Evx "/'"$REMOTE_EXCLUDE"'" |
 sort |
 list_permissions
 
 if [ -d /overlay/upper ]; then
-    { find /overlay/upper -print || echo "ERROR  find /overlay/upper"; } |
+    { find /overlay/upper ! -type d -print || echo "ERROR  find /overlay/upper"; } |
     grep -Evx "/overlay/upper/(root/\.ash_history|'"$REMOTE_EXCLUDE"')" |
     sort |
     list_permissions

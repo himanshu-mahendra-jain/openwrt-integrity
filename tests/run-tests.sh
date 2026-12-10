@@ -234,15 +234,16 @@ test_permissions_are_recorded_with_owner_and_group() {
     OWNER="$(id -u):$(id -g)"
 
     chmod 644 "$STUB_SSH_ROOT/etc/passwd"
-    chmod 755 "$STUB_SSH_ROOT/etc/config"
     generate
 
     grep -qx -- "-rw-r--r-- $OWNER  /etc/passwd" \
         "$SANDBOX/known-good/root@router.test/permissions.txt" ||
         PROBLEMS+=("no permissions line for the file /etc/passwd")
-    grep -qx -- "drwxr-xr-x $OWNER  /etc/config" \
+    grep -qx -- "lrwxrwxrwx $OWNER  /etc/rc.d/S20network" \
         "$SANDBOX/known-good/root@router.test/permissions.txt" ||
-        PROBLEMS+=("no permissions line for the directory /etc/config")
+        PROBLEMS+=("no permissions line for the symlink /etc/rc.d/S20network")
+    ! grep -q '^d' "$SANDBOX/known-good/root@router.test/permissions.txt" ||
+        PROBLEMS+=("a directory is listed")
 }
 
 test_changed_file_mode_is_reported() {
@@ -257,15 +258,19 @@ test_changed_file_mode_is_reported() {
     expect_output "+-rwsr-xr-x"
 }
 
-test_changed_directory_mode_is_reported() {
-    chmod 755 "$STUB_SSH_ROOT/etc/config"
+# The first login creates /overlay/upper/root for the shell history,
+# and the first LuCI upload creates /etc/luci-uploads.
+test_directory_created_for_an_excluded_file_is_not_reported() {
+    rm -r "$STUB_SSH_ROOT/overlay/upper/root"
     generate
-    chmod 777 "$STUB_SSH_ROOT/etc/config"
+
+    mkdir "$STUB_SSH_ROOT/overlay/upper/root" "$STUB_SSH_ROOT/etc/luci-uploads"
+    echo history > "$STUB_SSH_ROOT/overlay/upper/root/.ash_history"
+    echo upload > "$STUB_SSH_ROOT/etc/luci-uploads/cbid.file"
 
     verify
-    expect_status 2
-    expect_output "FAIL: root@router.test: file permissions and owners changed"
-    expect_output "+drwxrwxrwx"
+    expect_status 0
+    expect_output "PASS: 9"
 }
 
 test_changed_overlay_file_mode_is_reported() {
