@@ -89,35 +89,42 @@ generate_baseline() {
     open_ssh_master "$ROUTER" ||
         error "Could not connect to $ROUTER."
 
-    echo "[1/7] System information"
+    echo "[1/8] System information"
     collect "$ROUTER" "$REMOTE_SYSTEM" "$DIR/system.txt" "system information"
 
-    echo "[2/7] Critical file hashes"
+    echo "[2/8] Critical file hashes"
     collect "$ROUTER" "$REMOTE_FILES" "$DIR/files.sha256" "file hashes"
 
     [[ -s "$DIR/files.sha256" ]] ||
         error "No file hashes were generated for $ROUTER."
 
-    echo "[3/7] Installed packages"
+    echo "[3/8] Installed packages"
     collect "$ROUTER" "$REMOTE_PACKAGES" "$DIR/packages.txt" "package list"
 
     [[ -s "$DIR/packages.txt" ]] ||
         error "Could not obtain package list from $ROUTER."
 
-    echo "[4/7] UID 0 accounts"
+    echo "[4/8] UID 0 accounts"
     collect "$ROUTER" "$REMOTE_UID0" "$DIR/uid0.txt" "UID 0 accounts"
 
     [[ -s "$DIR/uid0.txt" ]] ||
         error "Could not obtain UID 0 accounts from $ROUTER."
 
-    echo "[5/7] SSH authorized keys"
+    echo "[5/8] SSH authorized keys"
     collect "$ROUTER" "$REMOTE_KEYS" "$DIR/authorized_keys" "SSH authorized keys"
 
-    echo "[6/7] Overlay changes"
+    echo "[6/8] Overlay changes"
     collect "$ROUTER" "$REMOTE_OVERLAY" "$DIR/overlay.sha256" "overlay changes"
 
-    echo "[7/7] Cron configuration"
+    echo "[7/8] Cron configuration"
     collect "$ROUTER" "$REMOTE_CRON" "$DIR/crontabs.txt" "cron configuration"
+
+    echo "[8/8] File permissions and owners"
+    collect "$ROUTER" "$REMOTE_PERMISSIONS" "$DIR/permissions.txt" \
+        "file permissions and owners"
+
+    [[ -s "$DIR/permissions.txt" ]] ||
+        error "No file permissions were collected from $ROUTER."
 
     echo
     echo "✓ $NAME baseline complete"

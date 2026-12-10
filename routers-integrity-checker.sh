@@ -130,7 +130,7 @@ verify_router() {
         return
     }
 
-    echo "[1/8] SSH connectivity"
+    echo "[1/9] SSH connectivity"
 
     if open_ssh_master "$ROUTER" 2> "$WORK/error"; then
 
@@ -141,33 +141,37 @@ verify_router() {
         return
     fi
 
-    echo "[2/8] System information"
+    echo "[2/9] System information"
     check "$ROUTER" "$NAME" "$DIR" system.txt \
         "system information" "$REMOTE_SYSTEM"
 
-    echo "[3/8] Critical file hashes"
+    echo "[3/9] Critical file hashes"
     check "$ROUTER" "$NAME" "$DIR" files.sha256 \
         "critical file hashes" "$REMOTE_FILES"
 
-    echo "[4/8] Installed packages"
+    echo "[4/9] Installed packages"
     check "$ROUTER" "$NAME" "$DIR" packages.txt \
         "installed packages" "$REMOTE_PACKAGES"
 
-    echo "[5/8] UID 0 accounts"
+    echo "[5/9] UID 0 accounts"
     check "$ROUTER" "$NAME" "$DIR" uid0.txt \
         "UID 0 accounts" "$REMOTE_UID0"
 
-    echo "[6/8] SSH authorized keys"
+    echo "[6/9] SSH authorized keys"
     check "$ROUTER" "$NAME" "$DIR" authorized_keys \
         "SSH authorized keys" "$REMOTE_KEYS"
 
-    echo "[7/8] Overlay changes"
+    echo "[7/9] Overlay changes"
     check "$ROUTER" "$NAME" "$DIR" overlay.sha256 \
         "overlay changes" "$REMOTE_OVERLAY"
 
-    echo "[8/8] Cron configuration (persistence)"
+    echo "[8/9] Cron configuration (persistence)"
     check "$ROUTER" "$NAME" "$DIR" crontabs.txt \
         "cron configuration" "$REMOTE_CRON"
+
+    echo "[9/9] File permissions and owners"
+    check "$ROUTER" "$NAME" "$DIR" permissions.txt \
+        "file permissions and owners" "$REMOTE_PERMISSIONS"
 }
 
 # ------------------------------------------------------------

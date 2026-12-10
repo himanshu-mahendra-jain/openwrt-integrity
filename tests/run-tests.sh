@@ -113,7 +113,7 @@ test_baseline_then_check_passes() {
     expect_status 0
 
     for FILE in system.txt files.sha256 packages.txt uid0.txt \
-        authorized_keys overlay.sha256 crontabs.txt; do
+        authorized_keys overlay.sha256 crontabs.txt permissions.txt; do
         expect_path "known-good/root@router.test/$FILE"
     done
 
@@ -123,7 +123,7 @@ test_baseline_then_check_passes() {
 
     verify
     expect_status 0
-    expect_output "PASS: 8"
+    expect_output "PASS: 9"
     expect_output "RESULT: ALL CHECKS PASSED"
 }
 
@@ -229,6 +229,66 @@ test_newline_name_is_never_saved_in_a_baseline() {
         PROBLEMS+=("a baseline was saved")
 }
 
+test_permissions_are_recorded_with_owner_and_group() {
+    local OWNER
+    OWNER="$(id -u):$(id -g)"
+
+    chmod 644 "$STUB_SSH_ROOT/etc/passwd"
+    chmod 755 "$STUB_SSH_ROOT/etc/config"
+    generate
+
+    grep -qx -- "-rw-r--r-- $OWNER  /etc/passwd" \
+        "$SANDBOX/known-good/root@router.test/permissions.txt" ||
+        PROBLEMS+=("no permissions line for the file /etc/passwd")
+    grep -qx -- "drwxr-xr-x $OWNER  /etc/config" \
+        "$SANDBOX/known-good/root@router.test/permissions.txt" ||
+        PROBLEMS+=("no permissions line for the directory /etc/config")
+}
+
+test_changed_file_mode_is_reported() {
+    chmod 644 "$STUB_SSH_ROOT/etc/init.d/network"
+    generate
+    chmod 4755 "$STUB_SSH_ROOT/etc/init.d/network"
+
+    verify
+    expect_status 2
+    expect_output "PASS: 8"
+    expect_output "FAIL: root@router.test: file permissions and owners changed"
+    expect_output "+-rwsr-xr-x"
+}
+
+test_changed_directory_mode_is_reported() {
+    chmod 755 "$STUB_SSH_ROOT/etc/config"
+    generate
+    chmod 777 "$STUB_SSH_ROOT/etc/config"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: file permissions and owners changed"
+    expect_output "+drwxrwxrwx"
+}
+
+test_changed_overlay_file_mode_is_reported() {
+    generate
+    chmod 600 "$STUB_SSH_ROOT/overlay/upper/etc/config/network"
+    chmod 666 "$STUB_SSH_ROOT/etc/urandom.seed"
+
+    verify
+    expect_status 2
+    expect_output "  /overlay/upper/etc/config/network"
+    expect_no_output "urandom.seed"
+}
+
+test_baseline_without_permissions_is_a_warning() {
+    generate
+    rm "$SANDBOX/known-good/root@router.test/permissions.txt"
+
+    verify
+    expect_status 1
+    expect_output "PASS: 8"
+    expect_output "WARN: root@router.test: permissions.txt baseline missing"
+}
+
 test_new_package_is_reported() {
     generate
     echo 'tcpdump-4.99.5-r1 x86_64 {feeds/base} [installed]' \
@@ -288,7 +348,7 @@ test_remote_command_that_does_not_run_is_an_error() {
     expect_status 3
     expect_output "ERROR: root@router.test: could not collect overlay changes"
     expect_output "PASS: 1"
-    expect_output "ERROR: 7"
+    expect_output "ERROR: 8"
     expect_output "RESULT: CHECK INCOMPLETE"
 }
 
@@ -441,8 +501,8 @@ test_agent_router_is_limited_to_public_keys_on_every_call() {
     expect_status 0
     [[ "$(calls_without "PreferredAuthentications=publickey")" == 0 ]] ||
         PROBLEMS+=("an ssh call could fall back to a password")
-    [[ "$(wc -l < "$STUB_SSH_LOG")" == 18 ]] ||
-        PROBLEMS+=("expected 18 ssh calls: $(wc -l < "$STUB_SSH_LOG")")
+    [[ "$(wc -l < "$STUB_SSH_LOG")" == 20 ]] ||
+        PROBLEMS+=("expected 20 ssh calls: $(wc -l < "$STUB_SSH_LOG")")
 }
 
 test_password_router_never_offers_a_key() {

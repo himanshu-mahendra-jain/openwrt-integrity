@@ -2,7 +2,7 @@
 
 Scripts to create known-good baselines and verify the integrity of OpenWrt routers.
 
-The baseline script records system information, critical file hashes, installed packages, UID 0 accounts, SSH authorized keys, overlay changes, and cron configuration. The verifier compares the current router state against that baseline and reports differences.
+The baseline script records system information, critical file hashes, installed packages, UID 0 accounts, SSH authorized keys, overlay changes, cron configuration, and file permissions and owners. The verifier compares the current router state against that baseline and reports differences.
 
 Multiple routers are supported, each logging in with its own SSH key, a running `ssh-agent`, or a password.
 
@@ -49,6 +49,7 @@ known-good/
 │   ├── files.sha256
 │   ├── overlay.sha256
 │   ├── packages.txt
+│   ├── permissions.txt
 │   ├── system.txt
 │   └── uid0.txt
 └── root@192.168.1.2/
@@ -66,12 +67,13 @@ known-good/
 | SSH authorized keys | `/root/.ssh/authorized_keys`, `/etc/dropbear/authorized_keys` |
 | Overlay changes | Every file under `/overlay/upper` (files changed since flashing on squashfs installs), with the same exclusions plus `/root/.ash_history` |
 | Cron persistence | `/etc/crontabs/` |
+| File permissions and owners | Mode, owner, and group of every file and directory under `/etc` and `/overlay/upper`, with the same exclusions |
 
-Changes to the OpenWrt release or running kernel, missing files, added or removed packages, unexpected UID 0 accounts (normally only `root`), and changed keys or cron jobs are all reported. The baseline stores public SSH keys only, never the private key used by the scripts.
+Changes to the OpenWrt release or running kernel, missing files, added or removed packages, unexpected UID 0 accounts (normally only `root`), and changed keys, cron jobs, permissions, or owners are all reported. The baseline stores public SSH keys only, never the private key used by the scripts.
 
 All of `/etc` is listed again on every run, so added, removed, and modified files are all detected. Symlinks, such as the `/etc/rc.d` start scripts, are recorded by target. A file or directory whose name contains a newline fails its check and blocks baseline generation, because the checks list one path per line.
 
-Baseline generation aborts if no file hashes, packages, or UID 0 accounts can be collected from a router, or if any file cannot be read. Router addresses that would share a baseline directory name are rejected.
+Baseline generation aborts if no file hashes, packages, UID 0 accounts, or permissions can be collected from a router, or if any file cannot be read. Router addresses that would share a baseline directory name are rejected.
 
 ## Verify Router Integrity
 
@@ -91,7 +93,7 @@ Each check reports `PASS`, `FAIL`, `WARN`, or `ERROR`. Example summary:
  Overall Result
 ========================================
 
-PASS: 24
+PASS: 27
 FAIL: 0
 WARN: 0
 ERROR: 0
@@ -108,7 +110,7 @@ Exit codes, for use by automation or monitoring:
 3  Check incomplete: a connection or remote command failed
 ```
 
-Exit code `1` is also returned if the baseline directory, or a router's directory inside it, does not exist. An `ERROR` says nothing about the router's state, so it has its own result, `CHECK INCOMPLETE`, and exit code. When results mix, `2` outranks `3`, and `3` outranks `1`.
+A `WARN` means a baseline file is missing, as it is for a check added after the baseline was generated; regenerate the baseline to clear it. Exit code `1` is also returned if the baseline directory, or a router's directory inside it, does not exist. An `ERROR` says nothing about the router's state, so it has its own result, `CHECK INCOMPLETE`, and exit code. When results mix, `2` outranks `3`, and `3` outranks `1`.
 
 ## Security Model
 
