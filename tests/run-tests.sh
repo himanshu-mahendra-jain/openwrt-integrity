@@ -341,6 +341,102 @@ test_baseline_without_permissions_is_a_warning() {
     expect_output "WARN: root@router.test: permissions.txt baseline missing"
 }
 
+test_deleted_file_is_reported() {
+    generate
+    rm "$STUB_SSH_ROOT/etc/config/network"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: critical file hashes changed"
+    expect_output "  /etc/config/network"$'\n'
+    expect_output "FAIL: root@router.test: file permissions and owners changed"
+}
+
+test_file_name_with_spaces_is_checked() {
+    local FILE="$STUB_SSH_ROOT/etc/config/two  spaces here"
+    local DIR="$SANDBOX/known-good/root@router.test"
+
+    echo "option one" > "$FILE"
+
+    generate
+    expect_status 0
+    grep -q '^[0-9a-f]\{64\}  /etc/config/two  spaces here$' "$DIR/files.sha256" ||
+        PROBLEMS+=("files.sha256 lacks the file")
+    grep -q '^-[rwx-]\{9\} [0-9]*:[0-9]*  /etc/config/two  spaces here$' "$DIR/permissions.txt" ||
+        PROBLEMS+=("permissions.txt lacks the file")
+
+    verify
+    expect_status 0
+
+    echo "option two" > "$FILE"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: critical file hashes changed"
+    expect_output "  /etc/config/two  spaces here"$'\n'
+}
+
+# A command that opened the pipe to hash it would wait forever for
+# a writer, so this test also shows that the pipe is never read.
+test_named_pipe_is_listed_without_being_read() {
+    mkfifo "$STUB_SSH_ROOT/etc/a-pipe"
+
+    generate
+    expect_status 0
+    grep -qx 'special  /etc/a-pipe' "$SANDBOX/known-good/root@router.test/files.sha256" ||
+        PROBLEMS+=("files.sha256 lacks the pipe")
+
+    verify
+    expect_status 0
+
+    rm "$STUB_SSH_ROOT/etc/a-pipe"
+    echo payload > "$STUB_SSH_ROOT/etc/a-pipe"
+
+    verify
+    expect_status 2
+    expect_output "-special  /etc/a-pipe"
+}
+
+test_changed_system_information_is_reported() {
+    generate
+    echo "DISTRIB_RELEASE='other'" >> "$STUB_SSH_ROOT/etc/openwrt_release"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: system information changed"
+    expect_output "+DISTRIB_RELEASE='other'"
+}
+
+test_router_without_an_overlay_is_checked() {
+    rm -rf "$STUB_SSH_ROOT/overlay"
+
+    generate
+    expect_status 0
+    grep -qx '### /overlay/upper not present' "$SANDBOX/known-good/root@router.test/overlay.sha256" ||
+        PROBLEMS+=("overlay.sha256 does not record the missing overlay")
+
+    verify
+    expect_status 0
+    expect_output "PASS: 9"
+
+    mkdir -p "$STUB_SSH_ROOT/overlay/upper/etc"
+    echo payload > "$STUB_SSH_ROOT/overlay/upper/etc/added"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: overlay changes changed"
+    expect_output "/overlay/upper/etc/added"
+}
+
+test_routers_that_share_a_baseline_directory_are_rejected() {
+    write_config '"root@router+1.test password"' '"root@router%1.test password"'
+
+    generate
+    expect_status 1
+    expect_output "map to the same"
+    expect_output "baseline directory: root@router_1.test"
+}
+
 test_new_package_is_reported() {
     generate
     echo 'tcpdump-4.99.5-r1 x86_64 {feeds/base} [installed]' \
@@ -901,7 +997,7 @@ test_ssh_calls_state_the_defaults_that_a_user_config_could_change() {
     # master connection must not have it.
     [[ "$(grep -c -- "-o ControlMaster=no root@router.test " "$STUB_SSH_LOG")" == 16 ]] ||
         PROBLEMS+=("expected 16 command calls with ControlMaster=no")
-    ! grep -- " -fNM " "$STUB_SSH_LOG" | grep -q "ControlMaster" ||
+    [[ "$(grep -- " -fNM " "$STUB_SSH_LOG")" != *ControlMaster* ]] ||
         PROBLEMS+=("the master connection is told not to be one")
 }
 
