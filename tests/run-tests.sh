@@ -698,6 +698,17 @@ test_escape_sequences_in_ssh_messages_are_not_printed() {
     expect_no_escapes
 }
 
+# ssh ends its own messages with a carriage return and a newline.
+test_carriage_returns_in_ssh_messages_are_removed() {
+    generate
+    export STUB_SSH_CONNECT_ERROR=$'Host key verification failed.\r'
+
+    verify
+    expect_status 3
+    expect_output "Host key verification failed."$'\n'
+    expect_no_output $'\r'
+}
+
 test_ssh_messages_are_never_saved_in_a_baseline() {
     export STUB_SSH_COMMAND_STDERR="a message from ssh"
 

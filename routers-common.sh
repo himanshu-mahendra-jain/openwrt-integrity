@@ -268,10 +268,12 @@ router_ssh() {
 # newline replaced by "?". Text that comes from a router goes
 # through this function before it is printed, because a terminal
 # acts on escape sequences, and a tampered router could send some
-# that erase or rewrite lines of the report. Data that is saved or
-# compared never goes through it.
+# that erase or rewrite lines of the report. Carriage returns are
+# removed and not shown as "?", because ssh ends each of its own
+# messages with one. Data that is saved or compared never goes
+# through this function.
 print_router_text() {
-    LC_ALL=C tr -c '\11\12\40-\176' '?'
+    LC_ALL=C tr -d '\15' | LC_ALL=C tr -c '\11\12\40-\176' '?'
 }
 
 # Opens the master connection that later commands to the router
