@@ -564,6 +564,15 @@ test_example_config_is_a_valid_router_list() {
     expect_output "  $SANDBOX/.ssh/openwrt-office.pub"
 }
 
+test_config_without_routers_is_rejected() {
+    : > "$SANDBOX/scripts/routers.conf"
+
+    verify
+    expect_status 1
+    expect_output "ERROR: No routers configured in routers.conf"
+    expect_no_output "unbound variable"
+}
+
 test_invalid_config_entry_is_rejected() {
     write_config '"root@router.test secret"'
 

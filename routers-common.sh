@@ -17,6 +17,10 @@ CONFIG="$(dirname "${BASH_SOURCE[0]}")/routers.conf"
     exit 1
 }
 
+# Without this, a routers.conf that never sets ROUTERS would stop
+# the script with bash's "unbound variable" message.
+ROUTERS=()
+
 # shellcheck source=routers.conf.example
 source "$CONFIG"
 
