@@ -17,26 +17,28 @@
 # address (e.g. root@192.168.1.1), so the order of the list does
 # not matter.
 ROUTERS=(
-    # A key file. Its passphrase is asked for once per run, even
-    # when several routers use the same key.
+    # These two routers log in with the same key file, so its
+    # passphrase is asked for once per run.
     "root@192.168.1.1 key $HOME/.ssh/openwrt"
     "root@192.168.1.2 key $HOME/.ssh/openwrt"
 
-    # A different key for one router. A key path may contain spaces.
+    # This router has its own key. A key path may contain spaces.
     "root@192.168.1.3 key $HOME/.ssh/office router"
 
-    # Any key in the ssh-agent of your session.
+    # ssh offers this router every key in the ssh-agent of your
+    # session.
     "root@192.168.1.4 agent"
 
-    # Only the agent key that matches this public key, for example
-    # a hardware key or a key kept in a password manager.
+    # ssh offers this router only the agent key that matches the
+    # public key, for example a hardware key or a key kept in a
+    # password manager.
     "root@192.168.1.5 agent $HOME/.ssh/openwrt-office.pub"
 
-    # A password, which is asked for once per run.
+    # The scripts ask for this router's password once per run.
     "root@192.168.1.6 password"
 
-    # A host name in place of an IP address. A Host alias from
-    # ~/.ssh/config works the same way, for example for a router
-    # that listens on another port.
+    # An address can be a host name in place of an IP address. A
+    # Host alias from ~/.ssh/config works the same way, for example
+    # for a router that listens on another port.
     "root@router.lan key $HOME/.ssh/openwrt"
 )

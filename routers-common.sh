@@ -145,8 +145,8 @@ start_ssh() {
         exit 1
     fi
 
-    # The sockets go in the system temp directory, because a socket
-    # path may be at most about 100 characters long.
+    # The sockets are created in the system temp directory, because
+    # a socket path may be at most about 100 characters long.
     SSH_SOCKETS="$(mktemp -d)"
 
     (( ${#KEYS[@]} > 0 )) || return 0
