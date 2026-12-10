@@ -539,6 +539,18 @@ test_password_router_never_offers_a_key() {
         PROBLEMS+=("an ssh call could offer a key")
 }
 
+test_usage_is_shown_without_a_config() {
+    rm "$SANDBOX/scripts/routers.conf"
+
+    generate --help
+    expect_status 1
+    expect_output "Usage:"
+
+    verify --help
+    expect_status 1
+    expect_output "Usage:"
+}
+
 test_missing_config_names_the_example_to_copy() {
     rm "$SANDBOX/scripts/routers.conf"
 

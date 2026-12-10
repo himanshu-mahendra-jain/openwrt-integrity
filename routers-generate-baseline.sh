@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-source "$(dirname "${BASH_SOURCE[0]}")/routers-common.sh"
-
 # ------------------------------------------------------------
 # Arguments
+#
+# They are read before routers-common.sh loads routers.conf, so
+# the usage text is shown even when that file is missing.
 # ------------------------------------------------------------
 usage() {
     echo "Usage: $0 [--force] [baseline-directory]"
@@ -34,6 +35,8 @@ done
 
 BASELINE="${BASELINE%/}"
 [[ -n "$BASELINE" ]] || usage
+
+source "$(dirname "${BASH_SOURCE[0]}")/routers-common.sh"
 
 # ------------------------------------------------------------
 # Functions
