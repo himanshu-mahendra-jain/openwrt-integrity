@@ -247,7 +247,9 @@ open_ssh_master() {
 # the SHA-256 for regular files, the target for symlinks (e.g.
 # /etc/rc.d), and a marker for other entries (e.g. overlay
 # whiteouts). Paths that do not exist are skipped, so a file
-# appearing or disappearing later shows up as a difference.
+# appearing or disappearing later shows up as a difference. An
+# ERROR line from the command that lists the paths is printed
+# unchanged, because as a path it would not exist and be skipped.
 #
 # A name that contains a newline reaches hash_paths as two paths
 # that do not exist, so hash_paths skips it. report_newline_names
@@ -257,6 +259,13 @@ REMOTE_HASH_PATHS='
 hash_paths() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
+
+        case "$f" in
+            "ERROR  "*)
+                printf "%s\n" "$f"
+                continue
+                ;;
+        esac
 
         if [ -L "$f" ]; then
             printf "link:%s  %s\n" "$(readlink "$f")" "$f"

@@ -337,6 +337,22 @@ test_data_that_cannot_be_collected_fails_the_check() {
     expect_output "ERROR  apk list"
 }
 
+test_directory_that_cannot_be_listed_fails_the_check() {
+    # root can list every directory, so find would not fail.
+    (( EUID != 0 )) || return 0
+
+    generate
+    mkdir "$STUB_SSH_ROOT/etc/locked"
+    chmod 000 "$STUB_SSH_ROOT/etc/locked"
+
+    verify
+    chmod 755 "$STUB_SSH_ROOT/etc/locked"
+
+    expect_status 2
+    expect_output "could not fully collect critical file hashes"
+    expect_output "ERROR  find /etc"
+}
+
 test_missing_baseline_file_is_a_warning() {
     generate
     rm "$SANDBOX/known-good/root@router.test/crontabs.txt"
