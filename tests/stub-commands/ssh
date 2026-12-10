@@ -19,6 +19,8 @@
 #                            and exits with this status
 #   STUB_SSH_FAILING_TOOL    if set, this tool prints nothing and fails
 #                            whenever the remote command calls it
+#   STUB_SSH_FAILING_IN      if set, the tool fails only in a remote
+#                            command that contains this text
 #   STUB_SSH_COMMAND_STDERR  if set, a remote command also prints this
 #                            text on stderr
 
@@ -49,6 +51,15 @@ esac
 # The remote command is the last argument.
 for COMMAND in "$@"; do :; done
 
+FAILING_TOOL="${STUB_SSH_FAILING_TOOL:-}"
+
+if [ -n "${STUB_SSH_FAILING_IN:-}" ]; then
+    case "$COMMAND" in
+        *"$STUB_SSH_FAILING_IN"*) ;;
+        *) FAILING_TOOL="" ;;
+    esac
+fi
+
 # The commands name /etc, /overlay/upper and /root as absolute paths,
 # so each is pointed at the directory tree, and the tree's own path is
 # removed from the output again. The placeholder keeps a later rule
@@ -62,9 +73,10 @@ COMMAND="$(printf '%s' "$COMMAND" | sed \
     -e "s#@ROOT@#$STUB_SSH_ROOT#g")"
 
 # A shell function is found before a program of the same name, so
-# it replaces the tool for the whole remote command.
-if [ -n "${STUB_SSH_FAILING_TOOL:-}" ]; then
-    COMMAND="$STUB_SSH_FAILING_TOOL() { return 1; }
+# it replaces the tool for the whole remote command. Its status is
+# 2, because grep exits with 1 when it merely prints no line.
+if [ -n "$FAILING_TOOL" ]; then
+    COMMAND="$FAILING_TOOL() { return 2; }
 $COMMAND"
 fi
 

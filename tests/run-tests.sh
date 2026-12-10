@@ -89,7 +89,7 @@ new_sandbox() {
     export STUB_SSH_ROOT="$SANDBOX/root"
     export STUB_SSH_LOG="$SANDBOX/ssh-calls.log"
     unset STUB_SSH_CONNECT_ERROR STUB_SSH_UNREACHABLE
-    unset STUB_SSH_COMMAND_STATUS STUB_SSH_FAILING_TOOL
+    unset STUB_SSH_COMMAND_STATUS STUB_SSH_FAILING_TOOL STUB_SSH_FAILING_IN
     unset STUB_SSH_COMMAND_STDERR
 
     local ETC="$STUB_SSH_ROOT/etc"
@@ -583,6 +583,69 @@ test_directory_that_cannot_be_listed_fails_the_check() {
     expect_status 2
     expect_output "could not fully collect critical file hashes"
     expect_output "ERROR  find /etc"
+}
+
+test_failed_sort_or_grep_fails_the_check() {
+    local TOOL
+
+    generate
+
+    for TOOL in sort grep; do
+        export STUB_SSH_FAILING_TOOL="$TOOL"
+
+        verify
+        expect_status 2
+        expect_output "could not fully collect critical file hashes"
+        expect_output "ERROR  $TOOL /etc"
+        expect_output "could not fully collect overlay changes"
+        expect_output "ERROR  $TOOL /overlay/upper"
+        expect_output "could not fully collect file permissions and owners"
+    done
+}
+
+# An overlay scan that prints nothing is valid for a router with an
+# empty overlay, so only the ERROR line tells a failed scan from it.
+# The tool fails in the overlay command alone, which is the only
+# command that contains the text given.
+test_failed_overlay_scan_is_never_saved_as_an_empty_baseline() {
+    local TOOL
+
+    for TOOL in sort grep find; do
+        export STUB_SSH_FAILING_TOOL="$TOOL"
+        export STUB_SSH_FAILING_IN="/overlay/upper not present"
+
+        generate
+        expect_status 1
+        expect_output "ERROR  $TOOL /overlay/upper"
+        expect_output "Could not fully collect overlay changes"
+        [[ ! -e "$SANDBOX/known-good" ]] ||
+            PROBLEMS+=("a baseline was saved although $TOOL failed")
+    done
+
+    unset STUB_SSH_FAILING_TOOL STUB_SSH_FAILING_IN
+    generate
+    export STUB_SSH_FAILING_TOOL=sort
+    export STUB_SSH_FAILING_IN="/overlay/upper not present"
+
+    verify
+    expect_status 2
+    expect_output "could not fully collect overlay changes"
+    expect_output "PASS: 8"
+}
+
+test_empty_overlay_is_not_an_error() {
+    rm -rf "$STUB_SSH_ROOT/overlay/upper"
+    mkdir "$STUB_SSH_ROOT/overlay/upper"
+
+    generate
+    expect_status 0
+    [[ -e "$SANDBOX/known-good/root@router.test/overlay.sha256" &&
+        ! -s "$SANDBOX/known-good/root@router.test/overlay.sha256" ]] ||
+        PROBLEMS+=("overlay.sha256 is not an empty file")
+
+    verify
+    expect_status 0
+    expect_output "PASS: 9"
 }
 
 test_symlink_that_cannot_be_read_fails_the_check() {

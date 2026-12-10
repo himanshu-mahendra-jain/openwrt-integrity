@@ -312,6 +312,25 @@ open_ssh_master() {
 # refuses to save such output and the checker reports it.
 # ------------------------------------------------------------
 
+# list_paths prints the sorted paths of everything below a
+# directory that is not a directory itself, without the paths
+# that match a pattern: list_paths <directory> <pattern>
+#
+# A pipeline has the status of its last command only, so a tool
+# that fails earlier in it would go unseen, and its missing output
+# would read as an empty directory. Each stage therefore prints an
+# ERROR line of its own when its tool fails, and the later stages
+# pass that line on like a path. grep exits with 1 when it prints
+# no line, which it does for an empty directory, so only a higher
+# status is a failure.
+REMOTE_LIST_PATHS='
+list_paths() {
+    { find "$1" ! -type d -print || echo "ERROR  find $1"; } |
+    { grep -Evx "$2"; [ "$?" -le 1 ] || echo "ERROR  grep $1"; } |
+    { sort || echo "ERROR  sort $1"; }
+}
+'
+
 # hash_paths reads paths on stdin and prints one line per path:
 # the SHA-256 for regular files, the target for symlinks (e.g.
 # /etc/rc.d), and a marker for other entries (e.g. overlay
@@ -352,14 +371,26 @@ hash_paths() {
 # contains a newline reaches them as two paths that do not exist
 # and is skipped. report_newline_names therefore prints an ERROR
 # line listing every such name in a directory tree, with each
-# newline shown as "?".
+# newline shown as "?". A find that fails is an ERROR line too,
+# because it may have missed such a name. The "x" printed after
+# find keeps the newlines at the end of its output, which a
+# command substitution removes, so a name that ends in a newline
+# is shown in full.
 REMOTE_NEWLINE_NAMES='
 report_newline_names() {
-    names="$(find "$1" -name "*
-*" -print | tr "\n" "?")"
+    names="$(
+        find "$1" -name "*
+*" -print
+        status="$?"
+        printf x
+        exit "$status"
+    )" || printf "ERROR  find %s\n" "$1"
+
+    names="${names%x}"
 
     [ -z "$names" ] ||
-        printf "ERROR  name contains a newline: %s\n" "$names"
+        printf "ERROR  name contains a newline: %s\n" \
+            "$(printf "%s" "$names" | tr "\n" "?")"
 }
 '
 
@@ -384,10 +415,8 @@ REMOTE_EXCLUDE='(etc/urandom\.seed|etc/luci-uploads/.*)'
 
 # All of /etc is listed on every run, so files added after the
 # baseline was generated are detected.
-REMOTE_FILES="$REMOTE_HASH_PATHS$REMOTE_NEWLINE_NAMES"'
-{ find /etc ! -type d -print || echo "ERROR  find /etc"; } |
-grep -Evx "/'"$REMOTE_EXCLUDE"'" |
-sort |
+REMOTE_FILES="$REMOTE_LIST_PATHS$REMOTE_HASH_PATHS$REMOTE_NEWLINE_NAMES"'
+list_paths /etc "/'"$REMOTE_EXCLUDE"'" |
 hash_paths
 report_newline_names /etc
 '
@@ -396,11 +425,9 @@ report_newline_names /etc
 # stored in /overlay/upper, including modified binaries outside
 # /etc. The shell history is left out because every interactive
 # login changes it.
-REMOTE_OVERLAY="$REMOTE_HASH_PATHS$REMOTE_NEWLINE_NAMES"'
+REMOTE_OVERLAY="$REMOTE_LIST_PATHS$REMOTE_HASH_PATHS$REMOTE_NEWLINE_NAMES"'
 if [ -d /overlay/upper ]; then
-    { find /overlay/upper ! -type d -print || echo "ERROR  find /overlay/upper"; } |
-    grep -Evx "/overlay/upper/(root/\.ash_history|'"$REMOTE_EXCLUDE"')" |
-    sort |
+    list_paths /overlay/upper "/overlay/upper/(root/\.ash_history|'"$REMOTE_EXCLUDE"')" |
     hash_paths
     report_newline_names /overlay/upper
 else
@@ -417,7 +444,7 @@ fi
 # modification. The values come from ls, because OpenWrt builds
 # busybox without stat. As in hash_paths, an ERROR line from the
 # command that lists the paths is printed unchanged.
-REMOTE_PERMISSIONS="$REMOTE_NEWLINE_NAMES"'
+REMOTE_PERMISSIONS="$REMOTE_LIST_PATHS$REMOTE_NEWLINE_NAMES"'
 list_permissions() {
     while IFS= read -r f; do
         [ -n "$f" ] || continue
@@ -442,16 +469,12 @@ list_permissions() {
     done
 }
 
-{ find /etc ! -type d -print || echo "ERROR  find /etc"; } |
-grep -Evx "/'"$REMOTE_EXCLUDE"'" |
-sort |
+list_paths /etc "/'"$REMOTE_EXCLUDE"'" |
 list_permissions
 report_newline_names /etc
 
 if [ -d /overlay/upper ]; then
-    { find /overlay/upper ! -type d -print || echo "ERROR  find /overlay/upper"; } |
-    grep -Evx "/overlay/upper/(root/\.ash_history|'"$REMOTE_EXCLUDE"')" |
-    sort |
+    list_paths /overlay/upper "/overlay/upper/(root/\.ash_history|'"$REMOTE_EXCLUDE"')" |
     list_permissions
     report_newline_names /overlay/upper
 fi
