@@ -337,6 +337,37 @@ test_failed_connection_stops_the_generator() {
     expect_output "Could not connect to root@router.test."
 }
 
+# Counts the logged ssh calls whose arguments lack the given text.
+calls_without() {
+    grep -cv -- "$1" "$STUB_SSH_LOG"
+}
+
+test_agent_router_is_limited_to_public_keys_on_every_call() {
+    eval "$(ssh-agent -s)" > /dev/null
+    write_config '"root@router.test agent"'
+
+    generate
+    verify
+
+    ssh-agent -k > /dev/null
+    unset SSH_AUTH_SOCK SSH_AGENT_PID
+
+    expect_status 0
+    [[ "$(calls_without "PreferredAuthentications=publickey")" == 0 ]] ||
+        PROBLEMS+=("an ssh call could fall back to a password")
+    [[ "$(wc -l < "$STUB_SSH_LOG")" == 18 ]] ||
+        PROBLEMS+=("expected 18 ssh calls: $(wc -l < "$STUB_SSH_LOG")")
+}
+
+test_password_router_never_offers_a_key() {
+    generate
+    verify
+
+    expect_status 0
+    [[ "$(calls_without "PubkeyAuthentication=no")" == 0 ]] ||
+        PROBLEMS+=("an ssh call could offer a key")
+}
+
 test_invalid_config_entry_is_rejected() {
     write_config '"root@router.test secret"'
 

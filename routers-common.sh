@@ -182,6 +182,11 @@ stop_ssh() {
 # aliases point several entries at one host. The authentication
 # options are passed on every call, so if the master connection
 # is lost a new connection still authenticates the right way.
+#
+# Key and agent routers are limited to public key authentication,
+# so ssh never falls back to asking for a password. Batch mode is
+# not used for this, because it also stops ssh from asking whether
+# to trust the host key of a router it has not connected to before.
 set_router_opts() {
     local KEY="${ROUTER_KEY[$1]}"
 
@@ -191,6 +196,7 @@ set_router_opts() {
     case "${ROUTER_AUTH[$1]}" in
         key)
             ROUTER_OPTS+=(-i "$KEY" -o IdentitiesOnly=yes)
+            ROUTER_OPTS+=(-o PreferredAuthentications=publickey)
             ROUTER_AGENT="$OWN_AGENT"
             ;;
         agent)
@@ -198,6 +204,7 @@ set_router_opts() {
             if [[ -n "$KEY" ]]; then
                 ROUTER_OPTS+=(-i "$KEY" -o IdentitiesOnly=yes)
             fi
+            ROUTER_OPTS+=(-o PreferredAuthentications=publickey)
             ROUTER_AGENT="$USER_AGENT"
             ;;
         password)
@@ -217,15 +224,12 @@ router_ssh() {
 }
 
 # Opens the master connection that later commands to the router
-# reuse. Batch mode stops key and agent authentication from
-# falling back to a password prompt; for password routers, ssh
-# prompts on the terminal even when output is redirected.
+# reuse. ssh asks for a password, or whether to trust a host key
+# it has not seen before, on the terminal even when its output is
+# redirected. Without a terminal it cannot ask, and the connection
+# fails.
 open_ssh_master() {
     set_router_opts "$1"
-
-    if [[ "${ROUTER_AUTH[$1]}" != password ]]; then
-        ROUTER_OPTS+=(-o BatchMode=yes)
-    fi
 
     SSH_AUTH_SOCK="$ROUTER_AGENT" \
         ssh "${SSH_OPTS[@]}" "${ROUTER_OPTS[@]}" -fNM "$1"
