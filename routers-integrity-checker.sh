@@ -77,6 +77,7 @@ cleanup() {
 trap cleanup EXIT
 
 # Runs a remote command and compares its output with a baseline file.
+# Returns 1 if the connection to the router failed, and 0 otherwise.
 check() {
     local ROUTER="$1"
     local NAME="$2"
@@ -85,14 +86,28 @@ check() {
     local LABEL="$5"
     local CMD="$6"
 
+    local STATUS=0
+
     if [[ ! -f "$DIR/$FILE" ]]; then
         warn "$NAME: $FILE baseline missing"
         return
     fi
 
-    if ! router_ssh "$ROUTER" "$CMD" \
-        > "$WORK/current" 2> "$WORK/error"; then
+    router_ssh "$ROUTER" "$CMD" \
+        > "$WORK/current" 2> "$WORK/error" || STATUS=$?
 
+    # ssh exits with 255 when the connection itself failed, and with
+    # the remote command's status otherwise. After a failed
+    # connection, every later check of this router would wait for
+    # the connection timeout and fail the same way, so the caller
+    # skips them.
+    if (( STATUS == 255 )); then
+        error "$NAME: connection lost, $LABEL and all later checks skipped"
+        print_router_text < "$WORK/error"
+        return 1
+    fi
+
+    if (( STATUS != 0 )); then
         error "$NAME: could not collect $LABEL"
         print_router_text < "$WORK/error"
         return
@@ -166,35 +181,35 @@ verify_router() {
 
     echo "[2/9] System information"
     check "$ROUTER" "$NAME" "$DIR" system.txt \
-        "system information" "$REMOTE_SYSTEM"
+        "system information" "$REMOTE_SYSTEM" || return 0
 
     echo "[3/9] Critical file hashes"
     check "$ROUTER" "$NAME" "$DIR" files.sha256 \
-        "critical file hashes" "$REMOTE_FILES"
+        "critical file hashes" "$REMOTE_FILES" || return 0
 
     echo "[4/9] Installed packages"
     check "$ROUTER" "$NAME" "$DIR" packages.txt \
-        "installed packages" "$REMOTE_PACKAGES"
+        "installed packages" "$REMOTE_PACKAGES" || return 0
 
     echo "[5/9] UID 0 accounts"
     check "$ROUTER" "$NAME" "$DIR" uid0.txt \
-        "UID 0 accounts" "$REMOTE_UID0"
+        "UID 0 accounts" "$REMOTE_UID0" || return 0
 
     echo "[6/9] SSH authorized keys"
     check "$ROUTER" "$NAME" "$DIR" authorized_keys \
-        "SSH authorized keys" "$REMOTE_KEYS"
+        "SSH authorized keys" "$REMOTE_KEYS" || return 0
 
     echo "[7/9] Overlay changes"
     check "$ROUTER" "$NAME" "$DIR" overlay.sha256 \
-        "overlay changes" "$REMOTE_OVERLAY"
+        "overlay changes" "$REMOTE_OVERLAY" || return 0
 
     echo "[8/9] Cron configuration (persistence)"
     check "$ROUTER" "$NAME" "$DIR" crontabs.txt \
-        "cron configuration" "$REMOTE_CRON"
+        "cron configuration" "$REMOTE_CRON" || return 0
 
     echo "[9/9] File permissions and owners"
     check "$ROUTER" "$NAME" "$DIR" permissions.txt \
-        "file permissions and owners" "$REMOTE_PERMISSIONS"
+        "file permissions and owners" "$REMOTE_PERMISSIONS" || return 0
 }
 
 # ------------------------------------------------------------

@@ -394,13 +394,28 @@ test_failed_connection_is_an_error_and_shows_why() {
 
 test_remote_command_that_does_not_run_is_an_error() {
     generate
-    export STUB_SSH_COMMAND_STATUS=255
+    export STUB_SSH_COMMAND_STATUS=127
 
     verify
     expect_status 3
     expect_output "ERROR: root@router.test: could not collect overlay changes"
     expect_output "PASS: 1"
     expect_output "ERROR: 8"
+    expect_output "RESULT: CHECK INCOMPLETE"
+}
+
+test_lost_connection_skips_the_routers_remaining_checks() {
+    write_config '"root@router.test password"' '"root@other.test password"'
+    generate
+    export STUB_SSH_COMMAND_STATUS=255
+
+    verify
+    expect_status 3
+    expect_output "ERROR: root@router.test: connection lost, system information and all later checks skipped"
+    expect_output "ERROR: root@other.test: connection lost, system information and all later checks skipped"
+    expect_no_output "[3/9]"
+    expect_output "PASS: 2"
+    expect_output "ERROR: 2"
     expect_output "RESULT: CHECK INCOMPLETE"
 }
 
