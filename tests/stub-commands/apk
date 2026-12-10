@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stands in for OpenWrt's apk, which the remote package command calls.
+# The installed packages of the stand-in router are the lines of
+# $STUB_SSH_ROOT/installed-packages; without that file the command
+# fails, as apk does when its database cannot be read.
+
+[ "$*" = "list --installed" ] || exit 1
+cat "$STUB_SSH_ROOT/installed-packages"

@@ -1,0 +1,116 @@
+#!/bin/sh
+# Stands in for ssh in tests/run-tests.sh, which puts this directory
+# first on PATH. A connection attempt succeeds unless a test asks for
+# a failure, and a remote command runs locally against a directory
+# tree that takes the place of the router's root file system.
+#
+#   STUB_SSH_ROOT            directory tree used as the router's root
+#   STUB_SSH_LOG             file that receives one line per call: the
+#                            agent socket the call was given, then its
+#                            arguments
+#   STUB_SSH_TOOLS           if set, a directory of tools that the
+#                            remote command runs with, in place of the
+#                            system's sh and tools
+#   STUB_SSH_CONFIG_IDENTITY if set, "ssh -G" prints this path as an
+#                            identity file from the user's ssh config
+#   STUB_SSH_CONNECT_ERROR   if set, connecting prints this text on
+#                            stderr and fails
+#   STUB_SSH_UNREACHABLE     if set, only the connection to this
+#                            address fails
+#   STUB_SSH_COMMAND_STATUS  if set, a remote command prints nothing
+#                            and exits with this status
+#   STUB_SSH_FAILING_TOOL    if set, this tool prints nothing and fails
+#                            whenever the remote command calls it
+#   STUB_SSH_FAILING_IN      if set, the tool fails only in a remote
+#                            command that contains this text
+#   STUB_SSH_COMMAND_STDERR  if set, a remote command also prints this
+#                            text on stderr
+
+ARGS="$(printf '%s ' "$@" | tr '\n' ' ')"
+printf 'agent=%s %s\n' "${SSH_AUTH_SOCK:-}" "$ARGS" >> "$STUB_SSH_LOG"
+
+case " $ARGS" in
+    *" -G "*)
+        # ssh -G prints the options it would use. The identity files
+        # are those given with -i, then those from the configuration.
+        PREVIOUS=""
+
+        for ARGUMENT in "$@"; do
+            [ "$PREVIOUS" != "-i" ] || printf 'identityfile %s\n' "$ARGUMENT"
+            PREVIOUS="$ARGUMENT"
+        done
+
+        [ -z "${STUB_SSH_CONFIG_IDENTITY:-}" ] ||
+            printf 'identityfile %s\n' "$STUB_SSH_CONFIG_IDENTITY"
+        exit 0
+        ;;
+    *" -O exit "*)
+        exit 0
+        ;;
+    *" -fNM "*)
+        [ -n "${STUB_SSH_CONNECT_ERROR:-}" ] || exit 0
+
+        if [ -n "${STUB_SSH_UNREACHABLE:-}" ]; then
+            case " $ARGS" in
+                *" $STUB_SSH_UNREACHABLE "*) ;;
+                *) exit 0 ;;
+            esac
+        fi
+
+        printf '%s\n' "$STUB_SSH_CONNECT_ERROR" >&2
+        exit 255
+        ;;
+esac
+
+[ -z "${STUB_SSH_COMMAND_STATUS:-}" ] || exit "$STUB_SSH_COMMAND_STATUS"
+
+# The remote command is the last argument.
+for COMMAND in "$@"; do :; done
+
+FAILING_TOOL="${STUB_SSH_FAILING_TOOL:-}"
+
+if [ -n "${STUB_SSH_FAILING_IN:-}" ]; then
+    case "$COMMAND" in
+        *"$STUB_SSH_FAILING_IN"*) ;;
+        *) FAILING_TOOL="" ;;
+    esac
+fi
+
+# The commands name /etc, /overlay/upper and /root as absolute paths,
+# so each is pointed at the directory tree, and the tree's own path is
+# removed from the output again. The placeholder keeps a later rule
+# from matching inside the tree's path. The last rule covers the
+# exclusion pattern for /etc, which is written as "/(etc/...)".
+COMMAND="$(printf '%s' "$COMMAND" | sed \
+    -e 's#/overlay/upper#@ROOT@/overlay/upper#g' \
+    -e 's#/etc#@ROOT@/etc#g' \
+    -e 's#/root/#@ROOT@/root/#g' \
+    -e 's#"/(etc#"@ROOT@/(etc#g' \
+    -e "s#@ROOT@#$STUB_SSH_ROOT#g")"
+
+# A shell function is found before a program of the same name, so
+# it replaces the tool for the whole remote command. Its status is
+# 2, because grep exits with 1 when it merely prints no line.
+if [ -n "$FAILING_TOOL" ]; then
+    COMMAND="$FAILING_TOOL() { return 2; }
+$COMMAND"
+fi
+
+cd "$STUB_SSH_ROOT/root" || exit 1
+
+# ssh exits with the status of the remote command. The output passes
+# through sed afterwards, so the command writes to a file first and
+# its status is kept.
+OUTPUT="$(mktemp)"
+
+if [ -n "${STUB_SSH_TOOLS:-}" ]; then
+    PATH="$(dirname "$0"):$STUB_SSH_TOOLS" "$STUB_SSH_TOOLS/sh" -c "$COMMAND" > "$OUTPUT"
+else
+    sh -c "$COMMAND" > "$OUTPUT"
+fi
+
+STATUS=$?
+[ -z "${STUB_SSH_COMMAND_STDERR:-}" ] || printf '%s\n' "$STUB_SSH_COMMAND_STDERR" >&2
+sed "s#$STUB_SSH_ROOT##g" "$OUTPUT"
+rm -f "$OUTPUT"
+exit "$STATUS"
