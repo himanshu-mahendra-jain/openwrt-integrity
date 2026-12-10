@@ -80,24 +80,11 @@ Baseline generation aborts if no file hashes, packages, or UID 0 accounts can be
 ./routers-integrity-checker.sh ./my-baseline  # custom directory
 ```
 
-For each router, the verifier checks:
-
-```text
-1. SSH connectivity
-2. System information
-3. Critical file hashes
-4. Installed packages
-5. UID 0 accounts
-6. SSH authorized keys
-7. Overlay changes
-8. Cron configuration
-```
-
-Each check counts as one `PASS` or `FAIL`; cron is labelled as a persistence check. If SSH connectivity fails, the remaining checks for that router are skipped and it is counted as a failure. If data for a single check cannot be fully collected, for example because a file cannot be read, that check fails and the others still run.
+For each router, the verifier checks SSH connectivity first and then every row of the table above, in that order. Each check counts as one `PASS` or `FAIL`; cron is labelled as a persistence check. A failed SSH connection counts as one `ERROR`, with ssh's message shown, and the router's remaining checks are skipped; a check whose remote command does not run is also an `ERROR`. If data for a single check cannot be fully collected, for example because a file cannot be read, that check fails and the others still run.
 
 ## Verification Result
 
-Each check reports `PASS`, `FAIL`, or `WARN`. Example summary:
+Each check reports `PASS`, `FAIL`, `WARN`, or `ERROR`. Example summary:
 
 ```text
 ========================================
@@ -107,6 +94,7 @@ Each check reports `PASS`, `FAIL`, or `WARN`. Example summary:
 PASS: 24
 FAIL: 0
 WARN: 0
+ERROR: 0
 
 RESULT: ALL CHECKS PASSED
 ```
@@ -117,9 +105,10 @@ Exit codes, for use by automation or monitoring:
 0  All checks passed
 1  Baseline incomplete or warnings
 2  Modification detected
+3  Check incomplete: a connection or remote command failed
 ```
 
-Exit code `1` is also returned if the baseline directory does not exist. A failed SSH connection or data collection counts as a failure and results in exit code `2`.
+Exit code `1` is also returned if the baseline directory, or a router's directory inside it, does not exist. An `ERROR` says nothing about the router's state, so it has its own result, `CHECK INCOMPLETE`, and exit code. When results mix, `2` outranks `3`, and `3` outranks `1`.
 
 ## Security Model
 

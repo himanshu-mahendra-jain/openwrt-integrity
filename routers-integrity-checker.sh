@@ -28,6 +28,7 @@ BASELINE="${BASELINE%/}"
 TOTAL_PASS=0
 TOTAL_FAIL=0
 TOTAL_WARN=0
+TOTAL_ERROR=0
 
 # ------------------------------------------------------------
 # Functions
@@ -45,6 +46,13 @@ fail() {
 warn() {
     echo "! WARN: $*"
     TOTAL_WARN=$((TOTAL_WARN + 1))
+}
+
+# Reports a check that could not run. Unlike a FAIL, it says nothing
+# about whether the router differs from its baseline.
+error() {
+    echo "✗ ERROR: $*"
+    TOTAL_ERROR=$((TOTAL_ERROR + 1))
 }
 
 WORK=""
@@ -78,11 +86,13 @@ check() {
     if ! router_ssh "$ROUTER" "$CMD" \
         > "$WORK/current" 2> "$WORK/error"; then
 
-        fail "$NAME: could not collect $LABEL"
+        error "$NAME: could not collect $LABEL"
         cat "$WORK/error"
         return
     fi
 
+    # The baseline script never saves output that holds an ERROR
+    # line, so such a line is a difference from the baseline.
     if grep -q '^ERROR  ' "$WORK/current"; then
         fail "$NAME: could not fully collect $LABEL"
         grep '^ERROR  ' "$WORK/current"
@@ -116,7 +126,7 @@ verify_router() {
     echo
 
     [[ -d "$DIR" ]] || {
-        fail "$NAME: baseline directory does not exist"
+        warn "$NAME: baseline directory missing"
         return
     }
 
@@ -126,7 +136,7 @@ verify_router() {
 
         pass "$NAME: SSH connectivity"
     else
-        fail "$NAME: SSH connection failed"
+        error "$NAME: SSH connection failed"
         cat "$WORK/error"
         return
     fi
@@ -191,11 +201,18 @@ echo
 echo "PASS: $TOTAL_PASS"
 echo "FAIL: $TOTAL_FAIL"
 echo "WARN: $TOTAL_WARN"
+echo "ERROR: $TOTAL_ERROR"
 echo
 
+# A detected modification outranks a check that could not run, which
+# outranks an incomplete baseline.
 if (( TOTAL_FAIL > 0 )); then
     echo "RESULT: MODIFICATION DETECTED"
     exit 2
+
+elif (( TOTAL_ERROR > 0 )); then
+    echo "RESULT: CHECK INCOMPLETE"
+    exit 3
 
 elif (( TOTAL_WARN > 0 )); then
     echo "RESULT: BASELINE INCOMPLETE"

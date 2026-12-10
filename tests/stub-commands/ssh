@@ -9,6 +9,8 @@
 #                            holding the call's arguments
 #   STUB_SSH_CONNECT_ERROR   if set, connecting prints this text on
 #                            stderr and fails
+#   STUB_SSH_UNREACHABLE     if set, only the connection to this
+#                            address fails
 #   STUB_SSH_COMMAND_STATUS  if set, a remote command prints nothing
 #                            and exits with this status
 
@@ -21,6 +23,14 @@ case " $ARGS" in
         ;;
     *" -fNM "*)
         [ -n "${STUB_SSH_CONNECT_ERROR:-}" ] || exit 0
+
+        if [ -n "${STUB_SSH_UNREACHABLE:-}" ]; then
+            case " $ARGS" in
+                *" $STUB_SSH_UNREACHABLE "*) ;;
+                *) exit 0 ;;
+            esac
+        fi
+
         printf '%s\n' "$STUB_SSH_CONNECT_ERROR" >&2
         exit 255
         ;;

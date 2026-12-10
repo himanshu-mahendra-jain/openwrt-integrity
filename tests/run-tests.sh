@@ -33,7 +33,8 @@ new_sandbox() {
 
     export STUB_SSH_ROOT="$SANDBOX/root"
     export STUB_SSH_LOG="$SANDBOX/ssh-calls.log"
-    unset STUB_SSH_CONNECT_ERROR STUB_SSH_COMMAND_STATUS
+    unset STUB_SSH_CONNECT_ERROR STUB_SSH_UNREACHABLE
+    unset STUB_SSH_COMMAND_STATUS
 
     local ETC="$STUB_SSH_ROOT/etc"
     local UPPER="$STUB_SSH_ROOT/overlay/upper"
@@ -266,14 +267,64 @@ test_new_cron_job_is_reported() {
     expect_output "FAIL: root@router.test: cron configuration changed"
 }
 
-test_failed_connection_shows_the_ssh_error() {
+test_failed_connection_is_an_error_and_shows_why() {
     generate
     export STUB_SSH_CONNECT_ERROR="Host key verification failed."
 
     verify
-    expect_status 2
-    expect_output "FAIL: root@router.test: SSH connection failed"
+    expect_status 3
+    expect_output "ERROR: root@router.test: SSH connection failed"
     expect_output "Host key verification failed."
+    expect_output "ERROR: 1"
+    expect_output "RESULT: CHECK INCOMPLETE"
+    expect_no_output "MODIFICATION DETECTED"
+}
+
+test_remote_command_that_does_not_run_is_an_error() {
+    generate
+    export STUB_SSH_COMMAND_STATUS=255
+
+    verify
+    expect_status 3
+    expect_output "ERROR: root@router.test: could not collect overlay changes"
+    expect_output "PASS: 1"
+    expect_output "ERROR: 7"
+    expect_output "RESULT: CHECK INCOMPLETE"
+}
+
+test_router_without_a_baseline_is_a_warning() {
+    generate
+    write_config '"root@router.test password"' '"root@added.test password"'
+
+    verify
+    expect_status 1
+    expect_output "WARN: root@added.test: baseline directory missing"
+    expect_output "RESULT: BASELINE INCOMPLETE"
+}
+
+test_modification_outranks_an_error() {
+    write_config '"root@router.test password"' '"root@other.test password"'
+    generate
+    echo payload > "$STUB_SSH_ROOT/etc/init.d/added"
+    export STUB_SSH_CONNECT_ERROR="Connection timed out"
+    export STUB_SSH_UNREACHABLE="root@other.test"
+
+    verify
+    expect_status 2
+    expect_output "ERROR: root@other.test: SSH connection failed"
+    expect_output "FAIL: root@router.test: critical file hashes changed"
+    expect_output "RESULT: MODIFICATION DETECTED"
+}
+
+test_error_outranks_a_warning() {
+    generate
+    write_config '"root@router.test password"' '"root@added.test password"'
+    export STUB_SSH_CONNECT_ERROR="Connection timed out"
+
+    verify
+    expect_status 3
+    expect_output "WARN: root@added.test: baseline directory missing"
+    expect_output "RESULT: CHECK INCOMPLETE"
 }
 
 test_data_that_cannot_be_collected_fails_the_check() {
