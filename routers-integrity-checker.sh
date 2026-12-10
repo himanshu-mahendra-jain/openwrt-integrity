@@ -91,7 +91,7 @@ check() {
         return
     fi
 
-    # The baseline script never saves output that holds an ERROR
+    # The baseline script never saves output that contains an ERROR
     # line, so such a line is a difference from the baseline.
     if grep -q '^ERROR  ' "$WORK/current"; then
         fail "$NAME: could not fully collect $LABEL"

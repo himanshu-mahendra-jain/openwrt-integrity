@@ -6,7 +6,7 @@
 #
 #   STUB_SSH_ROOT            directory tree used as the router's root
 #   STUB_SSH_LOG             file that receives one line per call,
-#                            holding the call's arguments
+#                            made of the call's arguments
 #   STUB_SSH_CONNECT_ERROR   if set, connecting prints this text on
 #                            stderr and fails
 #   STUB_SSH_UNREACHABLE     if set, only the connection to this
