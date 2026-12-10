@@ -35,9 +35,9 @@ The first time you contact a router, ssh shows its host key fingerprint and asks
 ## Generate a Baseline
 
 ```bash
-./routers-generate-baseline.sh                # default: ./known-good/
+./routers-generate-baseline.sh                      # default: ./known-good/
 ./routers-generate-baseline.sh ./known-good-office  # custom directory
-./routers-generate-baseline.sh --force        # replace existing baseline
+./routers-generate-baseline.sh --force              # replace existing baseline
 ```
 
 Generate a baseline only while the routers are in a known-good state. After an intended change, such as an upgrade or a configuration edit, regenerate it so the change is not reported as a modification. An existing baseline is never overwritten without `--force`, which keeps the old one as `known-good.bak-<timestamp>`. The new baseline is built in a temporary directory, so a failed run leaves the existing one untouched. Each router gets its own directory:
@@ -79,7 +79,7 @@ Baseline generation stops if no file hashes, packages, UID 0 accounts, or permis
 ## Verify Router Integrity
 
 ```bash
-./routers-integrity-checker.sh                # default: ./known-good/
+./routers-integrity-checker.sh                      # default: ./known-good/
 ./routers-integrity-checker.sh ./known-good-office  # custom directory
 ```
 
