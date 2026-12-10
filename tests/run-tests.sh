@@ -519,6 +519,39 @@ test_empty_directory_argument_is_rejected() {
     expect_output "Usage:"
 }
 
+test_broken_symlink_counts_as_an_existing_baseline() {
+    ln -s nowhere "$SANDBOX/known-good"
+
+    generate
+    expect_status 1
+    expect_output "Baseline already exists"
+
+    generate --force
+    expect_status 0
+    expect_path "known-good/root@router.test/files.sha256"
+}
+
+# The backup is named after the second in which the run ends, so a
+# directory exists for every second of the next minute.
+test_baseline_is_never_moved_into_an_existing_backup() {
+    local AHEAD
+
+    generate
+
+    for (( AHEAD = 0; AHEAD < 60; AHEAD++ )); do
+        mkdir "$SANDBOX/known-good.bak-$(date -d "+$AHEAD sec" +%Y%m%d-%H%M%S)"
+    done
+
+    generate --force
+    expect_status 1
+    expect_output "Backup already exists"
+    expect_path "known-good/root@router.test/files.sha256"
+    [[ -z "$(find "$SANDBOX"/known-good.bak-* -mindepth 1)" ]] ||
+        PROBLEMS+=("the baseline was moved into a backup directory")
+    [[ -z "$(find "$SANDBOX" -maxdepth 1 -name 'known-good.new.*')" ]] ||
+        PROBLEMS+=("the temporary directory was left behind")
+}
+
 test_incomplete_data_is_never_saved_as_a_baseline() {
     rm "$STUB_SSH_ROOT/installed-packages"
 

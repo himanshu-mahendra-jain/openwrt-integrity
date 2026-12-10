@@ -150,7 +150,9 @@ echo "========================================"
 echo
 echo "Baseline directory: $BASELINE"
 
-if [[ -e "$BASELINE" ]] && (( ! FORCE )); then
+# The -L test covers a symlink whose target is missing: -e is false
+# for it, yet the name is taken.
+if [[ -e "$BASELINE" || -L "$BASELINE" ]] && (( ! FORCE )); then
     error "Baseline already exists: $BASELINE
 Use --force to replace it. The old baseline will be kept as a backup."
 fi
@@ -167,8 +169,15 @@ for ROUTER in "${ROUTER_ADDRS[@]}"; do
     generate_baseline "$ROUTER" "$(router_name "$ROUTER")"
 done
 
-if [[ -e "$BASELINE" ]]; then
+if [[ -e "$BASELINE" || -L "$BASELINE" ]]; then
     BACKUP="$BASELINE.bak-$(date +%Y%m%d-%H%M%S)"
+
+    # mv would move the baseline into an existing directory of
+    # that name instead of renaming it.
+    [[ ! -e "$BACKUP" && ! -L "$BACKUP" ]] ||
+        error "Backup already exists: $BACKUP
+The baseline was not replaced. Run the command again."
+
     mv -- "$BASELINE" "$BACKUP"
     echo
     echo "Previous baseline moved to: $BACKUP"
