@@ -16,7 +16,7 @@ Multiple routers are supported, each logging in with its own SSH key, a running 
 
 ## Configuration
 
-Copy `routers.conf.example` to `routers.conf` and list your routers there; git ignores `routers.conf`, so your list is never committed. Both scripts read it and share their remote commands through `routers-common.sh`. Each entry in the `ROUTERS` array sets one router's address and how to log in to it: `key <private key>`, `agent [public key]`, or `password`; the entries below are examples:
+Copy `routers.conf.example` to `routers.conf` and list your routers there; git ignores `routers.conf`, so your list is never committed. Both scripts read it and share their remote commands through `routers-common.sh`. Each entry in the `ROUTERS` array sets one router's address and how to log in to it: `key <private key>`, `agent [public key]`, or `password`; the entries below are examples, and `routers.conf.example` shows every form:
 
 ```bash
 ROUTERS=(

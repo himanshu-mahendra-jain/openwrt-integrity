@@ -529,7 +529,8 @@ test_missing_config_names_the_example_to_copy() {
 }
 
 # The example's keys do not exist under the sandbox, so the generator
-# stops at the first step that follows a successful read of the list.
+# stops at the first step that follows a successful read of the list,
+# and names every key file that an entry gives.
 test_example_config_is_a_valid_router_list() {
     local HOME="$SANDBOX"
 
@@ -538,7 +539,9 @@ test_example_config_is_a_valid_router_list() {
     generate
     expect_status 1
     expect_output "ERROR: SSH key not found:"
-    expect_output "$SANDBOX/.ssh/openwrt"
+    expect_output "  $SANDBOX/.ssh/openwrt"$'\n'
+    expect_output "  $SANDBOX/.ssh/office router"$'\n'
+    expect_output "  $SANDBOX/.ssh/openwrt-office.pub"
 }
 
 test_invalid_config_entry_is_rejected() {
