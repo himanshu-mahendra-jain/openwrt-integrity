@@ -142,6 +142,10 @@ The checks do not provide full filesystem or runtime integrity verification. The
 
 This is a lightweight baseline and change-detection tool, not a complete intrusion-detection system.
 
+## Tests
+
+`tests/run-tests.sh` runs both scripts against a stand-in router, so it needs no router and no SSH access. The GitHub workflow runs it, and lints the scripts with shellcheck, on every pull request.
+
 ## License
 
 This project is independent of the OpenWrt project. Refer to the upstream OpenWrt project for its licensing terms.
