@@ -78,6 +78,8 @@ trap cleanup EXIT
 
 # Runs a remote command and compares its output with a baseline file.
 # Returns 1 if the connection to the router failed, and 0 otherwise.
+# Every return states its status, because the caller skips the
+# router's remaining checks on any status other than 0.
 check() {
     local ROUTER="$1"
     local NAME="$2"
@@ -90,7 +92,7 @@ check() {
 
     if [[ ! -f "$DIR/$FILE" ]]; then
         warn "$NAME: $FILE baseline missing"
-        return
+        return 0
     fi
 
     router_ssh "$ROUTER" "$CMD" \
@@ -110,7 +112,7 @@ check() {
     if (( STATUS != 0 )); then
         error "$NAME: could not collect $LABEL"
         print_router_text < "$WORK/error"
-        return
+        return 0
     fi
 
     # The baseline script never saves output that contains an ERROR
@@ -119,7 +121,7 @@ check() {
         fail "$NAME: could not fully collect $LABEL"
         grep '^ERROR  ' "$WORK/current" | print_router_text
         print_router_text < "$WORK/error"
-        return
+        return 0
     fi
 
     local COMPARISON=0
@@ -146,9 +148,11 @@ check() {
             ;;
         *)
             error "$NAME: could not compare $LABEL with the baseline"
-            cat "$WORK/error"
+            print_router_text < "$WORK/error"
             ;;
     esac
+
+    return 0
 }
 
 verify_router() {
