@@ -33,7 +33,12 @@ done
 
 (( DIRECTORIES <= 1 )) || usage
 
-BASELINE="${BASELINE%/}"
+# Every trailing slash is removed, because the backup and the
+# temporary directory are named by adding a suffix to this path.
+while [[ "$BASELINE" == */ ]]; do
+    BASELINE="${BASELINE%/}"
+done
+
 [[ -n "$BASELINE" ]] || usage
 
 source "$(dirname "${BASH_SOURCE[0]}")/routers-common.sh"

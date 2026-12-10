@@ -17,14 +17,18 @@ usage() {
 
 BASELINE="./known-good"
 
-case "${1:-}" in
-    -*) usage ;;
-    ?*) BASELINE="$1" ;;
-esac
-
 (( $# <= 1 )) || usage
 
-BASELINE="${BASELINE%/}"
+if (( $# == 1 )); then
+    [[ "$1" != -* ]] || usage
+    BASELINE="$1"
+fi
+
+while [[ "$BASELINE" == */ ]]; do
+    BASELINE="${BASELINE%/}"
+done
+
+[[ -n "$BASELINE" ]] || usage
 
 source "$(dirname "${BASH_SOURCE[0]}")/routers-common.sh"
 

@@ -489,6 +489,36 @@ test_checker_rejects_a_second_directory() {
     expect_output "Usage:"
 }
 
+test_trailing_slashes_in_the_directory_are_ignored() {
+    generate ./known-good//
+    expect_status 0
+    expect_path "known-good/root@router.test/files.sha256"
+
+    generate --force ./known-good//
+    expect_status 0
+    expect_output "Previous baseline moved to: ./known-good.bak-"
+    [[ -z "$(find "$SANDBOX/known-good" -maxdepth 1 -name '.*' ! -name .)" ]] ||
+        PROBLEMS+=("a backup or temporary directory is inside the baseline")
+
+    verify ./known-good//
+    expect_status 0
+    expect_output "Baseline directory: ./known-good"$'\n'
+}
+
+test_empty_directory_argument_is_rejected() {
+    generate ""
+    expect_status 1
+    expect_output "Usage:"
+
+    verify ""
+    expect_status 1
+    expect_output "Usage:"
+
+    verify /
+    expect_status 1
+    expect_output "Usage:"
+}
+
 test_incomplete_data_is_never_saved_as_a_baseline() {
     rm "$STUB_SSH_ROOT/installed-packages"
 
