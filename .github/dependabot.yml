@@ -1,9 +1,11 @@
-# Opens a pull request when an action used by the workflows has a
-# release after the pinned one. The pull request updates the commit
-# hash and the version comment beside it.
+# Dependabot checks for new versions of the actions that the workflows use,
+# and opens a pull request for each update.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: "10:00"
+      timezone: Asia/Kolkata
