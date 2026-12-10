@@ -120,11 +120,12 @@ verify_router() {
 
     echo "[1/8] SSH connectivity"
 
-    if open_ssh_master "$ROUTER" 2>/dev/null; then
+    if open_ssh_master "$ROUTER" 2> "$WORK/error"; then
 
         pass "$NAME: SSH connectivity"
     else
         fail "$NAME: SSH connection failed"
+        cat "$WORK/error"
         return
     fi
 
