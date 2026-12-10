@@ -19,3 +19,8 @@ jobs:
 
       - name: Run tests
         run: tests/run-tests.sh
+
+      - name: Run tests with busybox as the router's shell and tools
+        run: |
+          command -v busybox || { sudo apt-get update && sudo apt-get install --yes busybox-static; }
+          TEST_BUSYBOX="$(command -v busybox)" tests/run-tests.sh

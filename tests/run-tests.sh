@@ -4,6 +4,10 @@
 # scripts run against a directory tree instead of a router.
 #
 # Usage: tests/run-tests.sh
+#
+# With TEST_BUSYBOX set to the path of a busybox binary, the remote
+# commands run with busybox's sh and tools only, as they do on a
+# router, where the system's tools would hide a missing option.
 set -uo pipefail
 
 TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -11,11 +15,27 @@ REPO_DIR="$(dirname "$TESTS_DIR")"
 PATH="$TESTS_DIR/stub-commands:$PATH"
 
 SANDBOX=""
+TOOLS=""
 OUTPUT=""
 STATUS=0
 PROBLEMS=()
 
-trap '[[ -z "$SANDBOX" ]] || rm -rf -- "$SANDBOX"' EXIT
+cleanup() {
+    [[ -z "$SANDBOX" ]] || rm -rf -- "$SANDBOX"
+    [[ -z "$TOOLS" ]] || rm -rf -- "$TOOLS"
+}
+
+trap cleanup EXIT
+
+if [[ -n "${TEST_BUSYBOX:-}" ]]; then
+    TOOLS="$(mktemp -d)"
+
+    for APPLET in $("$TEST_BUSYBOX" --list); do
+        ln -s "$TEST_BUSYBOX" "$TOOLS/$APPLET"
+    done
+
+    export STUB_SSH_TOOLS="$TOOLS"
+fi
 
 # ------------------------------------------------------------
 # Test environment

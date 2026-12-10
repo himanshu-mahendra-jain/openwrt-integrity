@@ -146,7 +146,7 @@ Treat this as a lightweight change detector. It does not replace an intrusion de
 
 ## Tests
 
-`tests/run-tests.sh` runs both scripts against a stand-in router, so it needs no router and no SSH access. The GitHub workflow runs it, and lints the scripts with shellcheck, on every pull request.
+`tests/run-tests.sh` runs both scripts against a stand-in router, so it needs no router and no SSH access. With `TEST_BUSYBOX` set to a busybox binary, the remote commands run with busybox's shell and tools, as they do on a router. The GitHub workflow runs the tests both ways, and lints the scripts with shellcheck, on every pull request.
 
 ## License
 
