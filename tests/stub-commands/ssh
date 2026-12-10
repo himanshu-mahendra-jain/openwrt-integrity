@@ -5,8 +5,12 @@
 # tree that takes the place of the router's root file system.
 #
 #   STUB_SSH_ROOT            directory tree used as the router's root
-#   STUB_SSH_LOG             file that receives the arguments of
-#                            every call, one call per line
+#   STUB_SSH_LOG             file that receives one line per call: the
+#                            agent socket the call was given, then its
+#                            arguments
+#   STUB_SSH_TOOLS           if set, a directory of tools that the
+#                            remote command runs with, in place of the
+#                            system's sh and tools
 #   STUB_SSH_CONNECT_ERROR   if set, connecting prints this text on
 #                            stderr and fails
 #   STUB_SSH_UNREACHABLE     if set, only the connection to this
@@ -15,7 +19,7 @@
 #                            and exits with this status
 
 ARGS="$(printf '%s ' "$@" | tr '\n' ' ')"
-printf '%s\n' "$ARGS" >> "$STUB_SSH_LOG"
+printf 'agent=%s %s\n' "${SSH_AUTH_SOCK:-}" "$ARGS" >> "$STUB_SSH_LOG"
 
 case " $ARGS" in
     *" -O exit "*)
@@ -54,4 +58,19 @@ COMMAND="$(printf '%s' "$COMMAND" | sed \
     -e "s#@ROOT@#$STUB_SSH_ROOT#g")"
 
 cd "$STUB_SSH_ROOT/root" || exit 1
-sh -c "$COMMAND" | sed "s#$STUB_SSH_ROOT##g"
+
+# ssh exits with the status of the remote command. The output passes
+# through sed afterwards, so the command writes to a file first and
+# its status is kept.
+OUTPUT="$(mktemp)"
+
+if [ -n "${STUB_SSH_TOOLS:-}" ]; then
+    PATH="$(dirname "$0"):$STUB_SSH_TOOLS" "$STUB_SSH_TOOLS/sh" -c "$COMMAND" > "$OUTPUT"
+else
+    sh -c "$COMMAND" > "$OUTPUT"
+fi
+
+STATUS=$?
+sed "s#$STUB_SSH_ROOT##g" "$OUTPUT"
+rm -f "$OUTPUT"
+exit "$STATUS"
