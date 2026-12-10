@@ -933,6 +933,89 @@ test_baseline_is_never_moved_into_an_existing_backup() {
         PROBLEMS+=("the temporary directory was left behind")
 }
 
+# Stands for a second run that saves its baseline while the first
+# is still collecting: a wrapper around the stand-in ssh creates the
+# baseline directory when the first run connects.
+write_ssh_that_saves_a_baseline() {
+    mkdir -p "$SANDBOX/bin"
+    printf '#!/bin/sh\ncase " $* " in *" -fNM "*) mkdir -p "%s" && echo other > "%s" ;; esac\nexec "%s" "$@"\n' \
+        "$SANDBOX/known-good" "$SANDBOX/known-good/from-the-other-run" \
+        "$TESTS_DIR/stub-commands/ssh" > "$SANDBOX/bin/ssh"
+    chmod +x "$SANDBOX/bin/ssh"
+}
+
+expect_no_leftovers() {
+    [[ -z "$(find "$SANDBOX" -maxdepth 1 \( -name '*.lock' -o -name '*.new.*' \))" ]] ||
+        PROBLEMS+=("a lock or a temporary directory was left behind")
+}
+
+test_baseline_saved_by_an_overlapping_run_is_not_replaced() {
+    write_ssh_that_saves_a_baseline
+
+    PATH="$SANDBOX/bin:$PATH" generate
+    expect_status 1
+    expect_output "Baseline already exists: ./known-good"
+    expect_output "It was created while this run was collecting"
+    expect_path "known-good/from-the-other-run"
+    [[ ! -e "$SANDBOX/known-good/root@router.test" ]] ||
+        PROBLEMS+=("the other run's baseline was replaced")
+    [[ -z "$(find "$SANDBOX" -maxdepth 1 -name 'known-good.bak-*')" ]] ||
+        PROBLEMS+=("the other run's baseline was moved to a backup")
+    expect_no_leftovers
+}
+
+test_overlapping_run_with_force_keeps_the_other_baseline_as_a_backup() {
+    write_ssh_that_saves_a_baseline
+
+    PATH="$SANDBOX/bin:$PATH" generate --force
+    expect_status 0
+    expect_path "known-good/root@router.test/files.sha256"
+    [[ -n "$(find "$SANDBOX"/known-good.bak-* -name from-the-other-run)" ]] ||
+        PROBLEMS+=("the other run's baseline is not in a backup")
+    expect_no_leftovers
+}
+
+test_lock_of_another_run_stops_the_save() {
+    mkdir "$SANDBOX/known-good.lock"
+
+    generate
+    expect_status 1
+    expect_output "Another run is saving this baseline"
+    expect_output "  ./known-good.lock"$'\n'
+    expect_path "known-good.lock"
+    [[ ! -e "$SANDBOX/known-good" ]] ||
+        PROBLEMS+=("a baseline was saved despite the lock")
+
+    rmdir "$SANDBOX/known-good.lock"
+
+    generate
+    expect_status 0
+    expect_no_leftovers
+}
+
+# The stand-in mv fails only for the move of the new baseline, whose
+# source is the temporary directory.
+test_previous_baseline_is_put_back_when_the_new_one_cannot_be_saved() {
+    local REAL_MV
+
+    REAL_MV="$(command -v mv)"
+    generate
+    echo original > "$SANDBOX/known-good/marker"
+    mkdir "$SANDBOX/bin"
+    printf '#!/bin/sh\ncase "$*" in *".new."*) echo "mv: stand-in failure" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' \
+        "$REAL_MV" > "$SANDBOX/bin/mv"
+    chmod +x "$SANDBOX/bin/mv"
+
+    PATH="$SANDBOX/bin:$PATH" generate --force
+    expect_status 1
+    expect_output "Could not save the new baseline as ./known-good."
+    expect_output "The previous baseline was put back."
+    expect_path "known-good/marker"
+    [[ -z "$(find "$SANDBOX" -maxdepth 1 -name 'known-good.bak-*')" ]] ||
+        PROBLEMS+=("the previous baseline was left in a backup")
+    expect_no_leftovers
+}
+
 test_incomplete_data_is_never_saved_as_a_baseline() {
     rm "$STUB_SSH_ROOT/installed-packages"
 

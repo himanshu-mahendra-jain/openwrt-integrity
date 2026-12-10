@@ -55,12 +55,19 @@ error() {
 
 WORK=""
 MESSAGES=""
+LOCK=""
 
 cleanup() {
     stop_ssh
 
     if [[ -n "$WORK" ]]; then
         rm -rf -- "$WORK"
+    fi
+
+    # LOCK is set only once this run has created the directory, so
+    # another run's lock is never removed.
+    if [[ -n "$LOCK" ]]; then
+        rmdir -- "$LOCK" 2> /dev/null || true
     fi
 
     if [[ -n "$MESSAGES" ]]; then
@@ -189,7 +196,27 @@ for ROUTER in "${ROUTER_ADDRS[@]}"; do
     generate_baseline "$ROUTER" "$(router_name "$ROUTER")"
 done
 
+# Two runs for one baseline directory could otherwise both find it
+# absent and then replace each other's result. mkdir either creates
+# the lock directory or fails, so only one run at a time gets past
+# this point.
+mkdir -- "$BASELINE.lock" 2> /dev/null ||
+    error "Another run is saving this baseline, or left its lock behind:
+  $BASELINE.lock
+The new baseline was not saved. If no other run is active, remove that
+directory and run the command again."
+
+LOCK="$BASELINE.lock"
+BACKUP=""
+
 if [[ -e "$BASELINE" || -L "$BASELINE" ]]; then
+    # The test from the start of the run is repeated here, because
+    # another run may have saved a baseline in the meantime.
+    (( FORCE )) ||
+        error "Baseline already exists: $BASELINE
+It was created while this run was collecting, and was not replaced.
+Use --force to replace it."
+
     BACKUP="$BASELINE.bak-$(date +%Y%m%d-%H%M%S)"
 
     # mv would move the baseline into an existing directory of
@@ -199,12 +226,28 @@ if [[ -e "$BASELINE" || -L "$BASELINE" ]]; then
 The baseline was not replaced. Run the command again."
 
     mv -- "$BASELINE" "$BACKUP"
+fi
+
+# If the new baseline cannot be moved into place, the previous one
+# is moved back, so the baseline path is never left empty.
+if ! mv -- "$WORK" "$BASELINE"; then
+    if [[ -z "$BACKUP" ]]; then
+        error "Could not save the new baseline as $BASELINE."
+    elif mv -- "$BACKUP" "$BASELINE"; then
+        error "Could not save the new baseline as $BASELINE.
+The previous baseline was put back."
+    else
+        error "Could not save the new baseline as $BASELINE.
+The previous baseline is in $BACKUP."
+    fi
+fi
+
+WORK=""
+
+if [[ -n "$BACKUP" ]]; then
     echo
     echo "Previous baseline moved to: $BACKUP"
 fi
-
-mv -- "$WORK" "$BASELINE"
-WORK=""
 
 echo
 echo "========================================"
