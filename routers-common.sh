@@ -121,6 +121,8 @@ SSH_SOCKETS=""
 # USER_AGENT is the agent of the user's session, which agent
 # routers use. OWN_AGENT is the socket of the agent that this
 # script starts for key routers, and OWN_AGENT_PID its process.
+# The socket path is set before the agent starts, because the
+# options of a key router are needed earlier, to check them.
 # The script keeps both in its own variables and never reads
 # SSH_AUTH_SOCK or SSH_AGENT_PID again: if its agent did not
 # start, those two would still name the user's agent, and the
@@ -172,6 +174,14 @@ start_ssh() {
     # The sockets are created in the system temp directory, because
     # a socket path may be at most about 100 characters long.
     SSH_SOCKETS="$(mktemp -d)"
+    OWN_AGENT="$SSH_SOCKETS/agent"
+
+    # This check comes before any passphrase is asked for.
+    for ROUTER in "${ROUTER_ADDRS[@]}"; do
+        [[ "${ROUTER_AUTH[$ROUTER]}" == password ]] ||
+            [[ -z "${ROUTER_KEY[$ROUTER]}" ]] ||
+            check_router_identities "$ROUTER"
+    done
 
     (( ${#KEYS[@]} > 0 )) || return 0
 
@@ -179,10 +189,9 @@ start_ssh() {
     # does not have to be taken from its output. A status of 0 is
     # not enough: the socket must exist and the output must give
     # the process to stop afterwards.
-    if STARTED="$(ssh-agent -s -a "$SSH_SOCKETS/agent")" &&
-        [[ -S "$SSH_SOCKETS/agent" && "$STARTED" =~ SSH_AGENT_PID=([0-9]+) ]]; then
+    if STARTED="$(ssh-agent -s -a "$OWN_AGENT")" &&
+        [[ -S "$OWN_AGENT" && "$STARTED" =~ SSH_AGENT_PID=([0-9]+) ]]; then
 
-        OWN_AGENT="$SSH_SOCKETS/agent"
         OWN_AGENT_PID="${BASH_REMATCH[1]}"
     else
         echo "ERROR: Could not start an ssh-agent for the router keys."
@@ -236,6 +245,12 @@ stop_ssh() {
 # Password routers are limited to the two methods that ask for a
 # password, so a ~/.ssh/config that prefers public keys or turns
 # password authentication off does not stop the login.
+#
+# Every ssh call sets SSH_AUTH_SOCK to ROUTER_AGENT, and the value
+# IdentityAgent=SSH_AUTH_SOCK makes ssh use that variable. Without
+# the option, an IdentityAgent setting in ~/.ssh/config would
+# replace the agent chosen here. A password router is given no
+# agent.
 set_router_opts() {
     local KEY="${ROUTER_KEY[$1]}"
 
@@ -262,6 +277,60 @@ set_router_opts() {
             ROUTER_OPTS+=(-o "PreferredAuthentications=keyboard-interactive,password")
             ;;
     esac
+
+    if [[ -n "$ROUTER_AGENT" ]]; then
+        ROUTER_OPTS+=(-o IdentityAgent=SSH_AUTH_SOCK)
+    else
+        ROUTER_OPTS+=(-o IdentityAgent=none)
+    fi
+}
+
+# Stops the script unless ssh would offer the router only the key
+# that its routers.conf entry names. IdentitiesOnly=yes limits ssh
+# to the identity files it was given, but every IdentityFile that
+# ~/.ssh/config sets for the host counts as given too, and the
+# command line cannot remove one. "ssh -G" prints the options that
+# ssh would use, without connecting.
+check_router_identities() {
+    local ROUTER="$1"
+    local KEY="${ROUTER_KEY[$1]}"
+    local RESOLVED LINE FILE
+    local OTHERS=()
+
+    set_router_opts "$ROUTER"
+
+    RESOLVED="$(
+        SSH_AUTH_SOCK="$ROUTER_AGENT" \
+            ssh -G "${SSH_OPTS[@]}" "${ROUTER_OPTS[@]}" "$ROUTER"
+    )" || {
+        echo "ERROR: ssh could not work out its options for $ROUTER."
+        exit 1
+    }
+
+    while IFS= read -r LINE; do
+        [[ "$LINE" == "identityfile "* ]] || continue
+        FILE="${LINE#identityfile }"
+
+        # ssh prints a path from its configuration as it is written
+        # there, so the two usual spellings of the home directory
+        # are expanded before the path is compared.
+        case "$FILE" in
+            \~/*) FILE="$HOME/${FILE#\~/}" ;;
+            %d/*) FILE="$HOME/${FILE#%d/}" ;;
+        esac
+
+        [[ "$FILE" == "$KEY" ]] || OTHERS+=("$FILE")
+    done <<< "$RESOLVED"
+
+    (( ${#OTHERS[@]} > 0 )) || return 0
+
+    echo "ERROR: routers.conf limits $ROUTER to the key"
+    echo "  $KEY"
+    echo "but the ssh configuration also sets these identity files for it:"
+    printf '  %s\n' "${OTHERS[@]}"
+    echo "Remove that IdentityFile setting for this host, for example by"
+    echo "leaving the host out of the Host pattern the setting is under."
+    exit 1
 }
 
 # Runs a command on a router: router_ssh <router> <command>

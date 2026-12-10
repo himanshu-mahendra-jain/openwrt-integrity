@@ -11,6 +11,8 @@
 #   STUB_SSH_TOOLS           if set, a directory of tools that the
 #                            remote command runs with, in place of the
 #                            system's sh and tools
+#   STUB_SSH_CONFIG_IDENTITY if set, "ssh -G" prints this path as an
+#                            identity file from the user's ssh config
 #   STUB_SSH_CONNECT_ERROR   if set, connecting prints this text on
 #                            stderr and fails
 #   STUB_SSH_UNREACHABLE     if set, only the connection to this
@@ -28,6 +30,20 @@ ARGS="$(printf '%s ' "$@" | tr '\n' ' ')"
 printf 'agent=%s %s\n' "${SSH_AUTH_SOCK:-}" "$ARGS" >> "$STUB_SSH_LOG"
 
 case " $ARGS" in
+    *" -G "*)
+        # ssh -G prints the options it would use. The identity files
+        # are those given with -i, then those from the configuration.
+        PREVIOUS=""
+
+        for ARGUMENT in "$@"; do
+            [ "$PREVIOUS" != "-i" ] || printf 'identityfile %s\n' "$ARGUMENT"
+            PREVIOUS="$ARGUMENT"
+        done
+
+        [ -z "${STUB_SSH_CONFIG_IDENTITY:-}" ] ||
+            printf 'identityfile %s\n' "$STUB_SSH_CONFIG_IDENTITY"
+        exit 0
+        ;;
     *" -O exit "*)
         exit 0
         ;;

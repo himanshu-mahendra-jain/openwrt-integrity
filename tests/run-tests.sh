@@ -88,7 +88,7 @@ new_sandbox() {
 
     export STUB_SSH_ROOT="$SANDBOX/root"
     export STUB_SSH_LOG="$SANDBOX/ssh-calls.log"
-    unset STUB_SSH_CONNECT_ERROR STUB_SSH_UNREACHABLE
+    unset STUB_SSH_CONNECT_ERROR STUB_SSH_UNREACHABLE STUB_SSH_CONFIG_IDENTITY
     unset STUB_SSH_COMMAND_STATUS STUB_SSH_FAILING_TOOL STUB_SSH_FAILING_IN
     unset STUB_SSH_COMMAND_STDERR
 
@@ -957,6 +957,12 @@ calls_without() {
     grep -cv -- "$1" "$STUB_SSH_LOG"
 }
 
+# Counts the logged ssh calls to an address whose arguments lack
+# the given text: calls_to_without <address> <text>
+calls_to_without() {
+    grep -- " $1 " "$STUB_SSH_LOG" | grep -cv -- "$2"
+}
+
 # Prints the agent socket that the logged ssh calls to an address
 # were given, once per different socket.
 agents_given_to() {
@@ -1059,6 +1065,85 @@ test_agent_router_with_a_public_key_offers_only_that_key() {
         PROBLEMS+=("a call was not given the caller's agent")
     [[ -S "$SSH_AUTH_SOCK" ]] ||
         PROBLEMS+=("the script stopped the caller's agent")
+}
+
+# The stand-in prints STUB_SSH_CONFIG_IDENTITY as "ssh -G" prints
+# an IdentityFile from the user's ssh configuration.
+test_identity_file_from_the_ssh_config_stops_a_key_router() {
+    ssh-keygen -q -t ed25519 -N '' -f "$SANDBOX/router-key"
+    write_config "\"root@router.test key $SANDBOX/router-key\""
+
+    # The tilde is meant literally: ssh prints the path unexpanded.
+    # shellcheck disable=SC2088
+    export STUB_SSH_CONFIG_IDENTITY="~/.ssh/other-key"
+
+    generate
+    expect_status 1
+    expect_output "ERROR: routers.conf limits root@router.test to the key"
+    expect_output "  $HOME/.ssh/other-key"$'\n'
+    expect_no_output "Identity added"
+    ! grep -q -- " -fNM " "$STUB_SSH_LOG" ||
+        PROBLEMS+=("the script connected to the router")
+}
+
+test_identity_file_from_the_ssh_config_stops_a_one_key_agent_router() {
+    ssh-keygen -q -t ed25519 -N '' -f "$SANDBOX/router-key"
+    start_test_agent
+    write_config "\"root@router.test agent $SANDBOX/router-key.pub\""
+    export STUB_SSH_CONFIG_IDENTITY="/somewhere/other-key"
+
+    generate
+    expect_status 1
+    expect_output "ERROR: routers.conf limits root@router.test to the key"
+    expect_output "  /somewhere/other-key"$'\n'
+}
+
+# An agent router without a public key may use any key, and a
+# password router offers none, so neither is checked.
+test_identity_file_from_the_ssh_config_is_allowed_where_no_key_is_named() {
+    start_test_agent
+    write_config '"root@router.test agent"' '"root@other.test password"'
+    export STUB_SSH_CONFIG_IDENTITY="/somewhere/other-key"
+
+    generate
+    expect_status 0
+}
+
+test_router_key_named_in_the_ssh_config_too_is_accepted() {
+    local HOME="$SANDBOX"
+    local SPELLING
+
+    ssh-keygen -q -t ed25519 -N '' -f "$SANDBOX/router-key"
+    write_config "\"root@router.test key $SANDBOX/router-key\""
+
+    # The tilde is meant literally: ssh prints the path unexpanded.
+    # shellcheck disable=SC2088
+    for SPELLING in "~/router-key" "%d/router-key" "$SANDBOX/router-key"; do
+        export STUB_SSH_CONFIG_IDENTITY="$SPELLING"
+        rm -rf "$SANDBOX/known-good"
+
+        generate
+        expect_status 0
+    done
+}
+
+test_every_ssh_call_names_its_agent() {
+    ssh-keygen -q -t ed25519 -N '' -f "$SANDBOX/router-key"
+    start_test_agent
+    write_config "\"root@key.test key $SANDBOX/router-key\"" \
+        '"root@agent.test agent"' '"root@password.test password"'
+
+    generate
+    expect_status 0
+
+    [[ "$(calls_to_without root@key.test "-o IdentityAgent=SSH_AUTH_SOCK ")" == 0 ]] ||
+        PROBLEMS+=("a call to the key router leaves the agent to the ssh config")
+    [[ "$(calls_to_without root@agent.test "-o IdentityAgent=SSH_AUTH_SOCK ")" == 0 ]] ||
+        PROBLEMS+=("a call to the agent router leaves the agent to the ssh config")
+    [[ "$(calls_to_without root@password.test "-o IdentityAgent=none ")" == 0 ]] ||
+        PROBLEMS+=("a call to the password router could use an agent")
+    [[ -z "$(agents_given_to root@password.test)" ]] ||
+        PROBLEMS+=("a password router was given an agent socket")
 }
 
 test_agent_router_needs_a_running_agent() {
