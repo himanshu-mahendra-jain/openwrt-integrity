@@ -20,12 +20,38 @@ OUTPUT=""
 STATUS=0
 PROBLEMS=()
 
+TEST_AGENT_PID=""
+CALLER_AUTH_SOCK="${SSH_AUTH_SOCK:-}"
+CALLER_AGENT_PID="${SSH_AGENT_PID:-}"
+
+# Starts an ssh-agent that takes the place of the caller's agent for
+# one test. The main loop stops it after the test.
+start_test_agent() {
+    eval "$(ssh-agent -s)" > /dev/null
+    TEST_AGENT_PID="$SSH_AGENT_PID"
+}
+
+stop_test_agent() {
+    [[ -n "$TEST_AGENT_PID" ]] || return 0
+
+    SSH_AGENT_PID="$TEST_AGENT_PID" ssh-agent -k > /dev/null 2>&1
+    TEST_AGENT_PID=""
+
+    unset SSH_AUTH_SOCK SSH_AGENT_PID
+    [[ -z "$CALLER_AUTH_SOCK" ]] || export SSH_AUTH_SOCK="$CALLER_AUTH_SOCK"
+    [[ -z "$CALLER_AGENT_PID" ]] || export SSH_AGENT_PID="$CALLER_AGENT_PID"
+}
+
 cleanup() {
+    stop_test_agent
     [[ -z "$SANDBOX" ]] || rm -rf -- "$SANDBOX"
     [[ -z "$TOOLS" ]] || rm -rf -- "$TOOLS"
 }
 
+# An interrupted run exits through the EXIT trap, so the agent of the
+# test that was running is stopped.
 trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
 
 if [[ -n "${TEST_BUSYBOX:-}" ]]; then
     TOOLS="$(mktemp -d)"
@@ -576,15 +602,92 @@ calls_without() {
     grep -cv -- "$1" "$STUB_SSH_LOG"
 }
 
+# Prints the agent socket that the logged ssh calls to an address
+# were given, once per different socket.
+agents_given_to() {
+    grep -- " $1 " "$STUB_SSH_LOG" | sed 's/^agent=\([^ ]*\) .*/\1/' | sort -u
+}
+
+test_key_router_logs_in_with_its_key_from_the_scripts_own_agent() {
+    local AGENT
+
+    ssh-keygen -q -t ed25519 -N '' -f "$SANDBOX/router-key"
+    write_config "\"root@router.test key $SANDBOX/router-key\""
+
+    generate
+    expect_status 0
+    expect_output "Identity added: $SANDBOX/router-key"
+
+    verify
+    expect_status 0
+    expect_output "PASS: 9"
+
+    [[ "$(calls_without "-i $SANDBOX/router-key -o IdentitiesOnly=yes")" == 0 ]] ||
+        PROBLEMS+=("an ssh call could offer another key")
+    [[ "$(calls_without "PreferredAuthentications=publickey")" == 0 ]] ||
+        PROBLEMS+=("an ssh call could fall back to a password")
+
+    # Each run starts an agent, so the two runs log two sockets.
+    [[ "$(agents_given_to root@router.test | wc -l)" == 2 ]] ||
+        PROBLEMS+=("expected one agent per run: $(agents_given_to root@router.test)")
+
+    for AGENT in $(agents_given_to root@router.test); do
+        [[ "$AGENT" != "$CALLER_AUTH_SOCK" ]] ||
+            PROBLEMS+=("a key router was given the caller's agent")
+        [[ ! -e "$AGENT" ]] ||
+            PROBLEMS+=("the script left its agent running: $AGENT")
+    done
+}
+
+test_key_is_loaded_when_an_agent_router_names_the_same_file() {
+    ssh-keygen -q -t ed25519 -N '' -f "$SANDBOX/router-key"
+    start_test_agent
+    write_config "\"root@first.test agent $SANDBOX/router-key\"" \
+        "\"root@second.test key $SANDBOX/router-key\""
+
+    generate
+    expect_status 0
+    expect_output "Identity added: $SANDBOX/router-key"
+
+    [[ "$(agents_given_to root@first.test)" == "$SSH_AUTH_SOCK" ]] ||
+        PROBLEMS+=("the agent router was not given the caller's agent")
+    [[ "$(agents_given_to root@second.test)" != "$SSH_AUTH_SOCK" ]] ||
+        PROBLEMS+=("the key router was given the caller's agent")
+}
+
+test_agent_router_with_a_public_key_offers_only_that_key() {
+    ssh-keygen -q -t ed25519 -N '' -f "$SANDBOX/router-key"
+    start_test_agent
+    write_config "\"root@router.test agent $SANDBOX/router-key.pub\""
+
+    generate
+    verify
+    expect_status 0
+
+    [[ "$(calls_without "-i $SANDBOX/router-key.pub -o IdentitiesOnly=yes")" == 0 ]] ||
+        PROBLEMS+=("an ssh call could offer another agent key")
+    [[ "$(agents_given_to root@router.test)" == "$SSH_AUTH_SOCK" ]] ||
+        PROBLEMS+=("a call was not given the caller's agent")
+    [[ -S "$SSH_AUTH_SOCK" ]] ||
+        PROBLEMS+=("the script stopped the caller's agent")
+}
+
+test_agent_router_needs_a_running_agent() {
+    local SSH_AUTH_SOCK=""
+
+    write_config '"root@router.test agent"'
+
+    generate
+    expect_status 1
+    expect_output "need a running ssh-agent"
+}
+
 test_agent_router_is_limited_to_public_keys_on_every_call() {
-    eval "$(ssh-agent -s)" > /dev/null
+    start_test_agent
     write_config '"root@router.test agent"'
 
     generate
     verify
-
-    ssh-agent -k > /dev/null
-    unset SSH_AUTH_SOCK SSH_AGENT_PID
 
     expect_status 0
     [[ "$(calls_without "PreferredAuthentications=publickey")" == 0 ]] ||
@@ -666,6 +769,7 @@ for TEST in $TESTS; do
     new_sandbox
     PROBLEMS=()
     "$TEST"
+    stop_test_agent
 
     if (( ${#PROBLEMS[@]} == 0 )); then
         echo "ok    $TEST"

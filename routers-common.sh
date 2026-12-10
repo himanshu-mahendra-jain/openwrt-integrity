@@ -120,20 +120,25 @@ start_ssh() {
     local ROUTER KEY
     local KEYS=() MISSING=()
     local USES_AGENT=0
-    declare -A SEEN=()
+    declare -A REPORTED=() LOADED=()
 
+    # A file is reported as missing once and loaded once, however
+    # many routers name it. The two are tracked apart, because an
+    # agent router only names a key file: it must not keep a key
+    # router that names the same file from loading it.
     for ROUTER in "${ROUTER_ADDRS[@]}"; do
         KEY="${ROUTER_KEY[$ROUTER]}"
 
         [[ "${ROUTER_AUTH[$ROUTER]}" == agent ]] && USES_AGENT=1
 
-        [[ -n "$KEY" && -z "${SEEN[$KEY]:-}" ]] || continue
-        SEEN["$KEY"]=1
+        [[ -n "$KEY" ]] || continue
 
         if [[ ! -f "$KEY" ]]; then
-            MISSING+=("$KEY")
-        elif [[ "${ROUTER_AUTH[$ROUTER]}" == key ]]; then
+            [[ -n "${REPORTED[$KEY]:-}" ]] || MISSING+=("$KEY")
+            REPORTED["$KEY"]=1
+        elif [[ "${ROUTER_AUTH[$ROUTER]}" == key && -z "${LOADED[$KEY]:-}" ]]; then
             KEYS+=("$KEY")
+            LOADED["$KEY"]=1
         fi
     done
 
