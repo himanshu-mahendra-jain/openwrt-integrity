@@ -5,6 +5,10 @@
 # byte for byte.
 # ------------------------------------------------------------
 
+# This file has no shebang because it is only sourced, and the
+# variables it sets are read by the two scripts that source it.
+# shellcheck shell=bash disable=SC2034
+
 # shellcheck source=routers.conf
 source "$(dirname "${BASH_SOURCE[0]}")/routers.conf"
 

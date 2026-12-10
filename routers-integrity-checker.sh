@@ -49,6 +49,8 @@ warn() {
 
 WORK=""
 
+# The EXIT trap calls this function, which shellcheck does not detect.
+# shellcheck disable=SC2317,SC2329
 cleanup() {
     stop_ssh
 

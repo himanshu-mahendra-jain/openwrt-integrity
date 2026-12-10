@@ -1,0 +1,317 @@
+#!/usr/bin/env bash
+# Tests for routers-generate-baseline.sh and routers-integrity-checker.sh.
+# The stand-ins in tests/stub-commands replace ssh and apk, so the
+# scripts run against a directory tree instead of a router.
+#
+# Usage: tests/run-tests.sh
+set -uo pipefail
+
+TESTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_DIR="$(dirname "$TESTS_DIR")"
+PATH="$TESTS_DIR/stub-commands:$PATH"
+
+SANDBOX=""
+OUTPUT=""
+STATUS=0
+PROBLEMS=()
+
+trap '[[ -z "$SANDBOX" ]] || rm -rf -- "$SANDBOX"' EXIT
+
+# ------------------------------------------------------------
+# Test environment
+# ------------------------------------------------------------
+
+# Every test gets its own copy of the scripts, because they read
+# routers.conf from their own directory, and its own stand-in router.
+new_sandbox() {
+    [[ -z "$SANDBOX" ]] || rm -rf -- "$SANDBOX"
+    SANDBOX="$(mktemp -d)"
+
+    mkdir "$SANDBOX/scripts"
+    cp "$REPO_DIR"/routers-*.sh "$SANDBOX/scripts/"
+    write_config '"root@router.test password"'
+
+    export STUB_SSH_ROOT="$SANDBOX/root"
+    export STUB_SSH_LOG="$SANDBOX/ssh-calls.log"
+    unset STUB_SSH_CONNECT_ERROR STUB_SSH_COMMAND_STATUS
+
+    local ETC="$STUB_SSH_ROOT/etc"
+    local UPPER="$STUB_SSH_ROOT/overlay/upper"
+
+    mkdir -p "$STUB_SSH_ROOT/root" "$UPPER/etc/config" "$UPPER/root" \
+        "$ETC"/{config,crontabs,dropbear,init.d,rc.d}
+
+    echo "DISTRIB_ID='OpenWrt'" > "$ETC/openwrt_release"
+    printf '%s\n' 'root:x:0:0:root:/root:/bin/ash' \
+        'daemon:*:1:1:daemon:/var:/bin/false' > "$ETC/passwd"
+    echo "config interface 'lan'" > "$ETC/config/network"
+    echo '#!/bin/sh /etc/rc.common' > "$ETC/init.d/network"
+    ln -s ../init.d/network "$ETC/rc.d/S20network"
+    echo '0 4 * * * sleep 1' > "$ETC/crontabs/root"
+    echo 'ssh-ed25519 AAAA admin' > "$ETC/dropbear/authorized_keys"
+    cp "$ETC/config/network" "$UPPER/etc/config/network"
+
+    # Both files are excluded from the checks, so their content may
+    # differ between the baseline and a later run.
+    echo seed > "$ETC/urandom.seed"
+    echo history > "$UPPER/root/.ash_history"
+
+    printf '%s\n' 'busybox-1.37.0-r1 x86_64 {feeds/base} [installed]' \
+        'dropbear-2025.88-r1 x86_64 {feeds/base} [installed]' \
+        > "$STUB_SSH_ROOT/installed-packages"
+}
+
+# write_config <entry>...: each entry is one quoted ROUTERS line.
+write_config() {
+    printf 'ROUTERS=(\n' > "$SANDBOX/scripts/routers.conf"
+    printf '    %s\n' "$@" >> "$SANDBOX/scripts/routers.conf"
+    printf ')\n' >> "$SANDBOX/scripts/routers.conf"
+}
+
+# run <script> [argument]...: sets OUTPUT and STATUS. The sandbox is
+# the working directory, so the default baseline is created inside it.
+run() {
+    local SCRIPT="$1"
+    shift
+
+    OUTPUT="$(cd "$SANDBOX" && "scripts/$SCRIPT" "$@" 2>&1 < /dev/null)"
+    STATUS=$?
+}
+
+generate() { run routers-generate-baseline.sh "$@"; }
+verify() { run routers-integrity-checker.sh "$@"; }
+
+expect_status() {
+    [[ "$STATUS" == "$1" ]] ||
+        PROBLEMS+=("exit status is $STATUS, expected $1")
+}
+
+expect_output() {
+    [[ "$OUTPUT" == *"$1"* ]] ||
+        PROBLEMS+=("output lacks: $1")
+}
+
+expect_no_output() {
+    [[ "$OUTPUT" != *"$1"* ]] ||
+        PROBLEMS+=("output must not contain: $1")
+}
+
+expect_path() {
+    [[ -e "$SANDBOX/$1" ]] ||
+        PROBLEMS+=("missing: $1")
+}
+
+# ------------------------------------------------------------
+# Tests
+# ------------------------------------------------------------
+
+test_baseline_then_check_passes() {
+    local FILE
+
+    generate
+    expect_status 0
+
+    for FILE in system.txt files.sha256 packages.txt uid0.txt \
+        authorized_keys overlay.sha256 crontabs.txt; do
+        expect_path "known-good/root@router.test/$FILE"
+    done
+
+    # The excluded files change between the two runs.
+    echo other-seed > "$STUB_SSH_ROOT/etc/urandom.seed"
+    echo other-history > "$STUB_SSH_ROOT/overlay/upper/root/.ash_history"
+
+    verify
+    expect_status 0
+    expect_output "PASS: 8"
+    expect_output "RESULT: ALL CHECKS PASSED"
+}
+
+test_baseline_in_custom_directory() {
+    generate my-baseline
+    expect_status 0
+    expect_path "my-baseline/root@router.test/files.sha256"
+
+    verify my-baseline
+    expect_status 0
+}
+
+test_changed_file_is_reported() {
+    generate
+    echo "config interface 'wan'" >> "$STUB_SSH_ROOT/etc/config/network"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: critical file hashes changed"
+    expect_output "RESULT: MODIFICATION DETECTED"
+}
+
+test_added_file_is_reported() {
+    generate
+    echo payload > "$STUB_SSH_ROOT/etc/init.d/added"
+
+    verify
+    expect_status 2
+    expect_output "/etc/init.d/added"
+}
+
+test_changed_symlink_is_reported() {
+    generate
+    ln -sf ../init.d/other "$STUB_SSH_ROOT/etc/rc.d/S20network"
+
+    verify
+    expect_status 2
+    expect_output "+link:../init.d/other  /etc/rc.d/S20network"
+}
+
+test_overlay_change_is_reported() {
+    generate
+    mkdir -p "$STUB_SSH_ROOT/overlay/upper/usr/bin"
+    echo payload > "$STUB_SSH_ROOT/overlay/upper/usr/bin/tool"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: overlay changes changed"
+}
+
+test_new_package_is_reported() {
+    generate
+    echo 'tcpdump-4.99.5-r1 x86_64 {feeds/base} [installed]' \
+        >> "$STUB_SSH_ROOT/installed-packages"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: installed packages changed"
+}
+
+test_new_uid0_account_is_reported() {
+    generate
+    echo 'toor:x:0:0::/root:/bin/ash' >> "$STUB_SSH_ROOT/etc/passwd"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: UID 0 accounts changed"
+}
+
+test_new_authorized_key_is_reported() {
+    generate
+    echo 'ssh-ed25519 BBBB other' \
+        >> "$STUB_SSH_ROOT/etc/dropbear/authorized_keys"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: SSH authorized keys changed"
+}
+
+test_new_cron_job_is_reported() {
+    generate
+    echo '* * * * * /tmp/job' >> "$STUB_SSH_ROOT/etc/crontabs/root"
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: cron configuration changed"
+}
+
+test_failed_connection_shows_the_ssh_error() {
+    generate
+    export STUB_SSH_CONNECT_ERROR="Host key verification failed."
+
+    verify
+    expect_status 2
+    expect_output "FAIL: root@router.test: SSH connection failed"
+    expect_output "Host key verification failed."
+}
+
+test_data_that_cannot_be_collected_fails_the_check() {
+    generate
+    rm "$STUB_SSH_ROOT/installed-packages"
+
+    verify
+    expect_status 2
+    expect_output "could not fully collect installed packages"
+    expect_output "ERROR  apk list"
+}
+
+test_missing_baseline_file_is_a_warning() {
+    generate
+    rm "$SANDBOX/known-good/root@router.test/crontabs.txt"
+
+    verify
+    expect_status 1
+    expect_output "WARN: root@router.test: crontabs.txt baseline missing"
+    expect_output "RESULT: BASELINE INCOMPLETE"
+}
+
+test_missing_baseline_stops_the_checker() {
+    verify
+    expect_status 1
+    expect_output "ERROR: Baseline directory not found"
+}
+
+test_existing_baseline_needs_force() {
+    generate
+    echo "config interface 'wan'" >> "$STUB_SSH_ROOT/etc/config/network"
+
+    generate
+    expect_status 1
+    expect_output "Baseline already exists"
+
+    generate --force
+    expect_status 0
+    expect_output "Previous baseline moved to: ./known-good.bak-"
+
+    verify
+    expect_status 0
+}
+
+test_incomplete_data_is_never_saved_as_a_baseline() {
+    rm "$STUB_SSH_ROOT/installed-packages"
+
+    generate
+    expect_status 1
+    expect_output "Could not fully collect package list"
+    [[ ! -e "$SANDBOX/known-good" ]] ||
+        PROBLEMS+=("a baseline was saved")
+}
+
+test_failed_connection_stops_the_generator() {
+    export STUB_SSH_CONNECT_ERROR="Host key verification failed."
+
+    generate
+    expect_status 1
+    expect_output "Host key verification failed."
+    expect_output "Could not connect to root@router.test."
+}
+
+test_invalid_config_entry_is_rejected() {
+    write_config '"root@router.test secret"'
+
+    verify
+    expect_status 1
+    expect_output "Unknown authentication method: secret"
+}
+
+# ------------------------------------------------------------
+# Main
+# ------------------------------------------------------------
+FAILED=0
+TESTS="$(declare -F | awk '$3 ~ /^test_/ {print $3}')"
+
+for TEST in $TESTS; do
+    new_sandbox
+    PROBLEMS=()
+    "$TEST"
+
+    if (( ${#PROBLEMS[@]} == 0 )); then
+        echo "ok    $TEST"
+    else
+        echo "FAIL  $TEST"
+        printf '        %s\n' "${PROBLEMS[@]}"
+        printf '        | %s\n' "${OUTPUT//$'\n'/$'\n'        | }"
+        FAILED=$((FAILED + 1))
+    fi
+done
+
+echo
+echo "$(wc -w <<< "$TESTS") tests, $FAILED failed"
+
+(( FAILED == 0 ))

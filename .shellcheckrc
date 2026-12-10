@@ -1,0 +1,8 @@
+# routers-common.sh sources routers.conf, which is not one of the
+# files given to shellcheck.
+external-sources=true
+
+# SC2016: the remote commands are single-quoted so that the router's
+# shell expands them, not the local one.
+# SC2029: the command passed to ssh is expanded locally on purpose.
+disable=SC2016,SC2029

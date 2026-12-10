@@ -1,0 +1,47 @@
+#!/bin/sh
+# Stands in for ssh in tests/run-tests.sh, which puts this directory
+# first on PATH. A connection attempt succeeds unless a test asks for
+# a failure, and a remote command runs locally against a directory
+# tree that takes the place of the router's root file system.
+#
+#   STUB_SSH_ROOT            directory tree used as the router's root
+#   STUB_SSH_LOG             file that receives one line per call,
+#                            holding the call's arguments
+#   STUB_SSH_CONNECT_ERROR   if set, connecting prints this text on
+#                            stderr and fails
+#   STUB_SSH_COMMAND_STATUS  if set, a remote command prints nothing
+#                            and exits with this status
+
+ARGS="$(printf '%s ' "$@" | tr '\n' ' ')"
+printf '%s\n' "$ARGS" >> "$STUB_SSH_LOG"
+
+case " $ARGS" in
+    *" -O exit "*)
+        exit 0
+        ;;
+    *" -fNM "*)
+        [ -n "${STUB_SSH_CONNECT_ERROR:-}" ] || exit 0
+        printf '%s\n' "$STUB_SSH_CONNECT_ERROR" >&2
+        exit 255
+        ;;
+esac
+
+[ -z "${STUB_SSH_COMMAND_STATUS:-}" ] || exit "$STUB_SSH_COMMAND_STATUS"
+
+# The remote command is the last argument.
+for COMMAND in "$@"; do :; done
+
+# The commands name /etc, /overlay/upper and /root as absolute paths,
+# so each is pointed at the directory tree, and the tree's own path is
+# removed from the output again. The placeholder keeps a later rule
+# from matching inside the tree's path. The last rule covers the
+# exclusion pattern for /etc, which is written as "/(etc/...)".
+COMMAND="$(printf '%s' "$COMMAND" | sed \
+    -e 's#/overlay/upper#@ROOT@/overlay/upper#g' \
+    -e 's#/etc#@ROOT@/etc#g' \
+    -e 's#/root/#@ROOT@/root/#g' \
+    -e 's#"/(etc#"@ROOT@/(etc#g' \
+    -e "s#@ROOT@#$STUB_SSH_ROOT#g")"
+
+cd "$STUB_SSH_ROOT/root" || exit 1
+sh -c "$COMMAND" | sed "s#$STUB_SSH_ROOT##g"
