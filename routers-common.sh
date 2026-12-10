@@ -116,20 +116,23 @@ DUPLICATE_NAMES="$(
 # ------------------------------------------------------------
 # SSH agent and master connections
 # ------------------------------------------------------------
-OWN_SSH_AGENT=0
 SSH_SOCKETS=""
 
 # USER_AGENT is the agent of the user's session, which agent
-# routers use. The agent that this script starts for key routers
-# replaces SSH_AUTH_SOCK, so every ssh call is given the socket of
-# the agent it needs.
+# routers use. OWN_AGENT is the socket of the agent that this
+# script starts for key routers, and OWN_AGENT_PID its process.
+# The script keeps both in its own variables and never reads
+# SSH_AUTH_SOCK or SSH_AGENT_PID again: if its agent did not
+# start, those two would still name the user's agent, and the
+# script would load keys into that agent and stop it.
 USER_AGENT="${SSH_AUTH_SOCK:-}"
 OWN_AGENT=""
+OWN_AGENT_PID=""
 
 # Each key is loaded once, so its passphrase is asked for once
 # per run even when several routers use it.
 start_ssh() {
-    local ROUTER KEY
+    local ROUTER KEY STARTED
     local KEYS=() MISSING=()
     local USES_AGENT=0
     declare -A REPORTED=() LOADED=()
@@ -172,12 +175,22 @@ start_ssh() {
 
     (( ${#KEYS[@]} > 0 )) || return 0
 
-    eval "$(ssh-agent -s)" > /dev/null
-    OWN_SSH_AGENT=1
-    OWN_AGENT="$SSH_AUTH_SOCK"
+    # The agent is told where to create its socket, so the path
+    # does not have to be taken from its output. A status of 0 is
+    # not enough: the socket must exist and the output must give
+    # the process to stop afterwards.
+    if STARTED="$(ssh-agent -s -a "$SSH_SOCKETS/agent")" &&
+        [[ -S "$SSH_SOCKETS/agent" && "$STARTED" =~ SSH_AGENT_PID=([0-9]+) ]]; then
+
+        OWN_AGENT="$SSH_SOCKETS/agent"
+        OWN_AGENT_PID="${BASH_REMATCH[1]}"
+    else
+        echo "ERROR: Could not start an ssh-agent for the router keys."
+        exit 1
+    fi
 
     for KEY in "${KEYS[@]}"; do
-        ssh-add "$KEY"
+        SSH_AUTH_SOCK="$OWN_AGENT" ssh-add "$KEY"
     done
 }
 
@@ -195,13 +208,16 @@ stop_ssh() {
                 > /dev/null 2>&1 || true
         done
 
-        rm -rf -- "$SSH_SOCKETS"
-        SSH_SOCKETS=""
     fi
 
-    if (( OWN_SSH_AGENT )); then
-        ssh-agent -k > /dev/null 2>&1 || true
-        OWN_SSH_AGENT=0
+    if [[ -n "$OWN_AGENT_PID" ]]; then
+        SSH_AGENT_PID="$OWN_AGENT_PID" ssh-agent -k > /dev/null 2>&1 || true
+        OWN_AGENT_PID=""
+    fi
+
+    if [[ -n "$SSH_SOCKETS" ]]; then
+        rm -rf -- "$SSH_SOCKETS"
+        SSH_SOCKETS=""
     fi
 }
 
@@ -224,7 +240,7 @@ set_router_opts() {
     local KEY="${ROUTER_KEY[$1]}"
 
     ROUTER_OPTS=(-o ControlPath="$SSH_SOCKETS/${ROUTER_NUM[$1]}")
-    ROUTER_AGENT="${SSH_AUTH_SOCK:-}"
+    ROUTER_AGENT=""
 
     case "${ROUTER_AUTH[$1]}" in
         key)

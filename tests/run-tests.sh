@@ -25,10 +25,19 @@ CALLER_AUTH_SOCK="${SSH_AUTH_SOCK:-}"
 CALLER_AGENT_PID="${SSH_AGENT_PID:-}"
 
 # Starts an ssh-agent that takes the place of the caller's agent for
-# one test. The main loop stops it after the test.
+# one test. The main loop stops it after the test. The process to
+# stop is read from the new agent's own output: if the agent did not
+# start, SSH_AGENT_PID would still name the caller's agent.
 start_test_agent() {
-    eval "$(ssh-agent -s)" > /dev/null
-    TEST_AGENT_PID="$SSH_AGENT_PID"
+    local STARTED
+
+    if STARTED="$(ssh-agent -s)" && [[ "$STARTED" =~ SSH_AGENT_PID=([0-9]+) ]]; then
+        TEST_AGENT_PID="${BASH_REMATCH[1]}"
+        eval "$STARTED" > /dev/null
+    else
+        echo "tests/run-tests.sh: could not start an ssh-agent" >&2
+        exit 1
+    fi
 }
 
 stop_test_agent() {
@@ -918,8 +927,42 @@ test_key_router_logs_in_with_its_key_from_the_scripts_own_agent() {
         [[ "$AGENT" != "$CALLER_AUTH_SOCK" ]] ||
             PROBLEMS+=("a key router was given the caller's agent")
         [[ ! -e "$AGENT" ]] ||
+            PROBLEMS+=("the script left its agent's socket: $AGENT")
+        ! pgrep -f -- "-a $AGENT" > /dev/null ||
             PROBLEMS+=("the script left its agent running: $AGENT")
     done
+}
+
+# The stand-in agent fails to start in two ways: with a failure
+# status, and with a status of 0 but no agent. The test's own agent
+# takes the place of the caller's agent, which the script must not
+# load a key into and must not stop.
+test_agent_that_does_not_start_stops_the_run() {
+    local REAL_AGENT FAILURE
+
+    REAL_AGENT="$(command -v ssh-agent)"
+    ssh-keygen -q -t ed25519 -N '' -f "$SANDBOX/router-key"
+    write_config "\"root@router.test key $SANDBOX/router-key\""
+    start_test_agent
+    mkdir "$SANDBOX/bin"
+
+    for FAILURE in "exit 1" "exit 0"; do
+        printf '#!/bin/sh\ncase " $* " in *" -s "*) %s ;; esac\nexec "%s" "$@"\n' \
+            "$FAILURE" "$REAL_AGENT" > "$SANDBOX/bin/ssh-agent"
+        chmod +x "$SANDBOX/bin/ssh-agent"
+
+        PATH="$SANDBOX/bin:$PATH" generate
+        expect_status 1
+        expect_output "ERROR: Could not start an ssh-agent for the router keys."
+        expect_no_output "Identity added"
+    done
+
+    [[ -S "$SSH_AUTH_SOCK" ]] ||
+        PROBLEMS+=("the script stopped the caller's agent")
+    [[ "$(ssh-add -l 2>&1)" == "The agent has no identities." ]] ||
+        PROBLEMS+=("the script loaded a key into the caller's agent")
+    [[ ! -e "$SANDBOX/known-good" ]] ||
+        PROBLEMS+=("a baseline was saved")
 }
 
 test_key_is_loaded_when_an_agent_router_names_the_same_file() {
