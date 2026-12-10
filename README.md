@@ -69,7 +69,7 @@ known-good/
 
 Changes to the OpenWrt release or running kernel, missing files, added or removed packages, unexpected UID 0 accounts (normally only `root`), and changed keys or cron jobs are all reported. The baseline stores public SSH keys only, never the private key used by the scripts.
 
-All of `/etc` is listed again on every run, so added, removed, and modified files are all detected. Symlinks, such as the `/etc/rc.d` start scripts, are recorded by target.
+All of `/etc` is listed again on every run, so added, removed, and modified files are all detected. Symlinks, such as the `/etc/rc.d` start scripts, are recorded by target. A file or directory whose name contains a newline fails its check and blocks baseline generation, because the checks list one path per line.
 
 Baseline generation aborts if no file hashes, packages, or UID 0 accounts can be collected from a router, or if any file cannot be read. Router addresses that would share a baseline directory name are rejected.
 

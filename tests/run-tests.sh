@@ -173,6 +173,61 @@ test_overlay_change_is_reported() {
     expect_output "FAIL: root@router.test: overlay changes changed"
 }
 
+test_newline_in_a_file_name_is_reported() {
+    generate
+    echo payload > "$STUB_SSH_ROOT/etc/rc.d/S99added"$'\n'"x"
+
+    verify
+    expect_status 2
+    expect_output "could not fully collect critical file hashes"
+    expect_output "ERROR  name contains a newline: /etc/rc.d/S99added?x?"
+}
+
+test_newline_in_a_directory_name_is_reported() {
+    generate
+    mkdir "$STUB_SSH_ROOT/etc/added"$'\n'"dir"
+    echo payload > "$STUB_SSH_ROOT/etc/added"$'\n'"dir/tool"
+
+    verify
+    expect_status 2
+    expect_output "ERROR  name contains a newline: /etc/added?dir?"
+}
+
+# Both halves of this path match an exclusion: /etc/urandom.seed and
+# /etc/luci-uploads/payload.
+test_newline_name_made_of_excluded_paths_is_reported() {
+    local DIR="$STUB_SSH_ROOT/etc/urandom.seed"$'\n'
+
+    generate
+    mkdir -p "$DIR/etc/luci-uploads"
+    echo payload > "$DIR/etc/luci-uploads/payload"
+
+    verify
+    expect_status 2
+    expect_output "ERROR  name contains a newline: /etc/urandom.seed??"
+}
+
+test_newline_in_an_overlay_name_is_reported() {
+    generate
+    echo payload > "$STUB_SSH_ROOT/overlay/upper/etc/added"$'\n'"x"
+
+    verify
+    expect_status 2
+    expect_output "could not fully collect overlay changes"
+    expect_output \
+        "ERROR  name contains a newline: /overlay/upper/etc/added?x?"
+}
+
+test_newline_name_is_never_saved_in_a_baseline() {
+    echo payload > "$STUB_SSH_ROOT/etc/added"$'\n'"x"
+
+    generate
+    expect_status 1
+    expect_output "ERROR  name contains a newline: /etc/added?x?"
+    [[ ! -e "$SANDBOX/known-good" ]] ||
+        PROBLEMS+=("a baseline was saved")
+}
+
 test_new_package_is_reported() {
     generate
     echo 'tcpdump-4.99.5-r1 x86_64 {feeds/base} [installed]' \

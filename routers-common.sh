@@ -239,11 +239,16 @@ open_ssh_master() {
 # refuses to save such output and the checker reports it.
 # ------------------------------------------------------------
 
-# Reads paths on stdin and prints one line per path: the SHA-256
-# for regular files, the target for symlinks (e.g. /etc/rc.d),
-# and a marker for other entries (e.g. overlay whiteouts).
-# Paths that do not exist are skipped, so a file appearing or
-# disappearing later shows up as a difference.
+# hash_paths reads paths on stdin and prints one line per path:
+# the SHA-256 for regular files, the target for symlinks (e.g.
+# /etc/rc.d), and a marker for other entries (e.g. overlay
+# whiteouts). Paths that do not exist are skipped, so a file
+# appearing or disappearing later shows up as a difference.
+#
+# A name that contains a newline reaches hash_paths as two paths
+# that do not exist, so hash_paths skips it. report_newline_names
+# therefore prints an ERROR line listing every such name in a
+# directory tree, with each newline shown as "?".
 REMOTE_HASH_PATHS='
 hash_paths() {
     while IFS= read -r f; do
@@ -257,6 +262,14 @@ hash_paths() {
             printf "special  %s\n" "$f"
         fi
     done
+}
+
+report_newline_names() {
+    names="$(find "$1" -name "*
+*" -print | tr "\n" "?")"
+
+    [ -z "$names" ] ||
+        printf "ERROR  name contains a newline: %s\n" "$names"
 }
 '
 
@@ -279,6 +292,7 @@ REMOTE_FILES="$REMOTE_HASH_PATHS"'
 grep -Evx "/'"$REMOTE_EXCLUDE"'" |
 sort |
 hash_paths
+report_newline_names /etc
 '
 
 # On squashfs installs, /overlay/upper holds every file changed
@@ -290,6 +304,7 @@ if [ -d /overlay/upper ]; then
     grep -Evx "/overlay/upper/(root/\.ash_history|'"$REMOTE_EXCLUDE"')" |
     sort |
     hash_paths
+    report_newline_names /overlay/upper
 else
     echo "### /overlay/upper not present"
 fi
