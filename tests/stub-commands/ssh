@@ -1,8 +1,9 @@
 #!/bin/sh
-# Stands in for ssh in tests/run-tests.sh, which puts this directory
-# first on PATH. A connection attempt succeeds unless a test asks for
-# a failure, and a remote command runs locally against a directory
-# tree that takes the place of the router's root file system.
+# Stands in for ssh in tests/baseline-and-integrity-checker-tests.sh,
+# which puts this directory first on PATH. A connection attempt
+# succeeds unless a test asks for a failure, and a remote command runs
+# locally against a directory tree that takes the place of the
+# router's root file system.
 #
 #   STUB_SSH_ROOT            directory tree used as the router's root
 #   STUB_SSH_LOG             file that receives one line per call: the

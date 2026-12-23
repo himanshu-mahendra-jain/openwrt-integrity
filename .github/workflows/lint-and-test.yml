@@ -1,26 +1,77 @@
+# Lints the scripts with shellcheck and runs the tests, once with the
+# runner's own shell and tools and once with busybox, which is what a
+# router has.
+#
+# The workflow does not run on a push to main. The rule for main lets a
+# pull request merge only when it is up to date with main and this job
+# has passed, so the run of the pull request has already tested what
+# main gets.
+
 name: Lint and test
 
 on:
+  # Every pull request gets a run, whatever files it changes, so that
+  # the job can be required for a merge into main. GitHub reports no
+  # check for a workflow that a path filter skipped, and a required
+  # check that is never reported keeps the pull request from merging.
   pull_request:
-  push:
-    branches: [main]
+  # This runs once a week, even when nothing has changed. The job uses
+  # the shellcheck and the busybox that the runner offers that day, and
+  # a new release of either can make it fail.
+  schedule:
+    - cron: "37 4 * * 3"
+  # A run that is started by hand can check main itself, which no run
+  # on a pull request does.
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new commit on a branch cancels the run of the commit before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# bash is named explicitly because GitHub then runs it with pipefail, so
+# a step fails when any command in a pipe fails. With no shell named,
+# only the last command of a pipe is checked.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest
+    # A run takes about a minute. The limit ends a job that hangs, which
+    # GitHub would otherwise leave running for six hours.
+    timeout-minutes: 10
     steps:
+      # No later step uses git, so the checkout does not leave the job's
+      # token in the git configuration.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
+      # find passes every script in the repository to both commands, so
+      # that a script added later is checked without a change to this
+      # step. The stand-ins for ssh and apk have no ".sh" ending, so
+      # their directory is named as well. GitHub's Ubuntu runners come
+      # with shellcheck installed.
       - name: Lint with shellcheck
-        run: shellcheck routers-*.sh tests/run-tests.sh tests/stub-commands/*
+        run: |
+          scripts() {
+            find . -path ./.git -prune -o -type f \
+              \( -name '*.sh' -o -path './tests/stub-commands/*' \) "$@"
+          }
+          scripts -exec bash -n {} \;
+          scripts -exec shellcheck {} +
 
       - name: Run tests
-        run: tests/run-tests.sh
+        run: tests/baseline-and-integrity-checker-tests.sh
 
+      # The runner's image may or may not include busybox, so it is
+      # installed only when it is missing.
       - name: Run tests with busybox as the router's shell and tools
         run: |
           command -v busybox || { sudo apt-get update && sudo apt-get install --yes busybox-static; }
-          TEST_BUSYBOX="$(command -v busybox)" tests/run-tests.sh
+          TEST_BUSYBOX="$(command -v busybox)" tests/baseline-and-integrity-checker-tests.sh

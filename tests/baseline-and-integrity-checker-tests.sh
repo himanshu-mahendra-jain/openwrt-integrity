@@ -3,7 +3,7 @@
 # The stand-ins in tests/stub-commands replace ssh and apk, so the
 # scripts run against a directory tree instead of a router.
 #
-# Usage: tests/run-tests.sh
+# Usage: tests/baseline-and-integrity-checker-tests.sh
 #
 # With TEST_BUSYBOX set to the path of a busybox binary, the remote
 # commands run with busybox's sh and tools only, as they do on a
@@ -35,7 +35,7 @@ start_test_agent() {
         TEST_AGENT_PID="${BASH_REMATCH[1]}"
         eval "$STARTED" > /dev/null
     else
-        echo "tests/run-tests.sh: could not start an ssh-agent" >&2
+        echo "tests/baseline-and-integrity-checker-tests.sh: could not start an ssh-agent" >&2
         exit 1
     fi
 }
